@@ -293,3 +293,33 @@ class Dataset(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+
+
+class ColumnRole(str, enum.Enum):
+    VARIABLE = "variable"  # a measured variable from the methodology
+    SAMPLE_ID = "sample_id"
+    GROUP = "group"
+    TIMESTAMP = "timestamp"
+    IGNORED = "ignored"
+
+
+class ColumnMapping(Base):
+    """A researcher's confirmed decision about one dataset column."""
+
+    __tablename__ = "column_mappings"
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("datasets.id"), primary_key=True
+    )
+    column_position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    role: Mapped[ColumnRole] = mapped_column(_string_enum(ColumnRole))
+    # Linked by name, because requirement IDs change with every new draft.
+    variable_name: Mapped[str | None] = mapped_column(String(255))
+    unit: Mapped[str | None] = mapped_column(String(255))
+    # The methodology's unit when this was confirmed, to notice later changes.
+    expected_unit: Mapped[str | None] = mapped_column(String(255))
+    methodology_version: Mapped[int]
+    confirmed_by: Mapped[str] = mapped_column(String(255))
+    confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )

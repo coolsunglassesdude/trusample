@@ -7,8 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.brain_schemas import SourceFile
 from app.api.schemas import UtcDatetime
-from app.dataset.inspection import Inspection
+from app.database.models import ColumnRole
+from app.dataset.inspection import MAX_COLUMNS, Inspection
+from app.dataset.mapping import Decision, MappingView
+from app.dataset.matching import Basis
 from app.dataset.service import DatasetView, Preview
+from app.project_brain.requirements import Label
 
 
 class DatasetCreate(BaseModel):
@@ -83,4 +87,112 @@ class DatasetPreview(BaseModel):
             columns=preview.columns,
             rows=[PreviewRow(row_number=n, values=v) for n, v in preview.rows],
             has_shortened_text=preview.has_shortened_text,
+        )
+
+
+class ColumnDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    position: int = Field(ge=1, le=MAX_COLUMNS)
+    role: ColumnRole
+    variable: Label | None = None
+    unit: Label | None = None
+
+    def to_decision(self) -> Decision:
+        return Decision(self.position, self.role, self.variable, self.unit)
+
+
+class MappingUpdate(BaseModel):
+    """All confirmed columns. Columns left out become undecided again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # From GET, so that a change of methodology in between is noticed.
+    methodology_version: int = Field(ge=1)
+    columns: list[ColumnDecision] = Field(max_length=MAX_COLUMNS)
+
+
+class _Response(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VariableRecord(_Response):
+    name: str
+    unit: str | None
+    required: bool
+
+
+class ConfirmedColumn(BaseModel):
+    role: ColumnRole
+    variable: str | None
+    unit: str | None
+    methodology_version: int
+    confirmed_by: str
+    confirmed_at: UtcDatetime
+    # True if the methodology has changed so that this no longer fits.
+    needs_confirmation: bool
+
+
+class SuggestionRecord(_Response):
+    role: ColumnRole
+    variable: str | None
+    unit: str | None
+    basis: Basis
+    uncertain: bool
+
+
+class ColumnRecord(BaseModel):
+    position: int
+    name: str | None
+    confirmed: ConfirmedColumn | None
+    suggestion: SuggestionRecord | None  # only for undecided columns
+
+
+class IssueRecord(_Response):
+    code: str
+    message: str
+    column_position: int | None
+    variable: str | None
+
+
+class MappingRecord(BaseModel):
+    dataset_id: uuid.UUID
+    methodology_version: int | None
+    variables: list[VariableRecord]
+    columns: list[ColumnRecord]
+    issues: list[IssueRecord]
+
+    @classmethod
+    def from_view(cls, view: MappingView) -> Self:
+        columns = []
+        for column in view.columns:
+            confirmed = None
+            if mapping := column.mapping:
+                confirmed = ConfirmedColumn(
+                    role=mapping.role,
+                    variable=mapping.variable_name,
+                    unit=mapping.unit,
+                    methodology_version=mapping.methodology_version,
+                    confirmed_by=mapping.confirmed_by,
+                    confirmed_at=mapping.confirmed_at,
+                    needs_confirmation=column.needs_confirmation,
+                )
+            columns.append(
+                ColumnRecord(
+                    position=column.profile.position,
+                    name=column.profile.name,
+                    confirmed=confirmed,
+                    suggestion=(
+                        SuggestionRecord.model_validate(column.suggestion)
+                        if column.suggestion
+                        else None
+                    ),
+                )
+            )
+        return cls(
+            dataset_id=view.dataset_id,
+            methodology_version=view.methodology_version,
+            variables=[VariableRecord.model_validate(v) for v in view.variables],
+            columns=columns,
+            issues=[IssueRecord.model_validate(issue) for issue in view.issues],
         )

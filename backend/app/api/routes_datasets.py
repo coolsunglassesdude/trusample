@@ -1,9 +1,9 @@
-"""Dataset registration, inspection and preview endpoints."""
+"""Dataset registration, inspection, preview and column mapping endpoints."""
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Query
 
 from app.api.dataset_schemas import (
     DatasetCreate,
@@ -11,10 +11,21 @@ from app.api.dataset_schemas import (
     DatasetPreview,
     DatasetRecord,
     DatasetSummary,
+    MappingRecord,
+    MappingUpdate,
 )
-from app.api.dependencies import CurrentUserId, DatasetDep, ProjectAccess
+from app.api.dependencies import CurrentUserId, DatasetDep, MappingDep, ProjectAccess
 
 router = APIRouter(prefix="/api/projects/{project_id}/datasets", tags=["datasets"])
+
+_MAPPING_EXAMPLE = {
+    "methodology_version": 1,
+    "columns": [
+        {"position": 1, "role": "sample_id"},
+        {"position": 2, "role": "variable", "variable": "Plant height", "unit": "cm"},
+        {"position": 3, "role": "ignored"},
+    ],
+}
 
 
 @router.post("", status_code=201, response_model=DatasetRecord)
@@ -59,4 +70,30 @@ def preview_dataset(
     """The first rows that contain data, as written in the original file."""
     return DatasetPreview.from_preview(
         datasets.preview(project_id, dataset_id, limit=rows)
+    )
+
+
+@router.get("/{dataset_id}/mapping", response_model=MappingRecord)
+def get_mapping(project_id: ProjectAccess, dataset_id: uuid.UUID, mapping: MappingDep):
+    """Confirmed columns, suggestions for the rest, and what is still missing."""
+    return MappingRecord.from_view(mapping.get(project_id, dataset_id))
+
+
+@router.put("/{dataset_id}/mapping", response_model=MappingRecord)
+def save_mapping(
+    project_id: ProjectAccess,
+    dataset_id: uuid.UUID,
+    user_id: CurrentUserId,
+    mapping: MappingDep,
+    body: Annotated[MappingUpdate, Body(examples=[_MAPPING_EXAMPLE])],
+):
+    """Confirm what columns mean. This replaces all earlier decisions."""
+    return MappingRecord.from_view(
+        mapping.save(
+            project_id,
+            dataset_id,
+            [column.to_decision() for column in body.columns],
+            methodology_version=body.methodology_version,
+            user_id=user_id,
+        )
     )

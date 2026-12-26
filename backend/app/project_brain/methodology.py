@@ -68,13 +68,20 @@ class MethodologyService:
 
         This is what methodology validation should use.
         """
-        self._require_experiment(project_id, experiment_id)
-        active = self._methodologies.get_active(experiment_id)
-        if active is None:
+        view = self.find_verified(project_id, experiment_id)
+        if view is None:
             raise NotFoundError(
                 "no_active_methodology", "This experiment has no active methodology."
             )
-        return self._view(active, only=ReviewStatus.VERIFIED)
+        return view
+
+    def find_verified(
+        self, project_id: uuid.UUID, experiment_id: uuid.UUID
+    ) -> MethodologyView | None:
+        """Like ``get_verified``, but None if no version is active."""
+        self._require_experiment(project_id, experiment_id)
+        active = self._methodologies.get_active(experiment_id)
+        return self._view(active, only=ReviewStatus.VERIFIED) if active else None
 
     def get_all_verified(self, project_id: uuid.UUID) -> dict[uuid.UUID, MethodologyView]:
         """Like ``get_verified``, for every experiment that has an active version."""

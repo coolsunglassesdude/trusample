@@ -16,7 +16,7 @@ from app.project_brain.errors import InvalidError
 
 MAX_COLUMNS = 1000
 MAX_NAME_LENGTH = 255
-_UNIT = re.compile(r".*\S\s*[(\[]([^()\[\]]{1,50})[)\]]\s*", re.DOTALL)
+_UNIT = re.compile(r"(.*\S)\s*[(\[]([^()\[\]]{1,50})[)\]]\s*", re.DOTALL)
 
 
 class ColumnProfile(BaseModel):
@@ -110,7 +110,7 @@ def inspect_table(table: Table, *, max_cells: int) -> Inspection:
             ColumnProfile(
                 position=position,
                 name=name,
-                possible_unit=_possible_unit(name),
+                possible_unit=split_unit(name)[1],
                 blank_count=row_count
                 - column.kinds.total()
                 - column.missing_results.count,
@@ -150,9 +150,12 @@ def _column_name(value: Any) -> str | None:
     return name
 
 
-def _possible_unit(name: str | None) -> str | None:
+def split_unit(name: str | None) -> tuple[str, str | None]:
+    """Split "Height (cm)" into "Height" and "cm"."""
     match = _UNIT.fullmatch(name or "")
-    return match[1].strip() or None if match else None
+    if match and match[2].strip():
+        return match[1], match[2].strip()
+    return name or "", None
 
 
 def _has_content(column: _Column) -> bool:

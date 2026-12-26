@@ -1,7 +1,8 @@
 # TruSample backend
 
-FastAPI service. Implements file integration, the common ingestion pipeline, and
-Project Brain (experimental methodology and research context), and dataset inspection.
+FastAPI service. Implements file integration, the common ingestion pipeline,
+Project Brain (experimental methodology and research context), and dataset inspection
+and column mapping.
 
 ## Run locally (PowerShell, from `backend/`)
 
@@ -75,6 +76,20 @@ for one experiment. Registering it inspects it; nothing is saved if that fails.
 - Revised data becomes a new dataset that names the one it replaces.
 - `TRUSAMPLE_MAX_DATASET_CELLS` limits the size, because inspection runs during the
   request. A million cells took about 1 second for CSV and 7 to 13 for Excel.
+
+## How column mapping works
+
+Each dataset column can be given a role: `variable`, `sample_id`, `group`, `timestamp` or
+`ignored`. ID, group and timestamp columns may also
+hold a methodology variable.
+
+- Only decisions confirmed by a researcher are stored. Suggestions are computed on read,
+  and never count until confirmed.
+- Mappings refer to variables by name, because requirement IDs change with every draft.
+- If the methodology changes so that a decision no longer fits, it is marked
+  `needs_confirmation`. Validation must not use it until it is confirmed again.
+- Unit differences are reported, never converted.
+- Saving replaces the whole mapping, so a validation run must record the mapping it used.
 
 ## Changing the database
 
