@@ -14,6 +14,9 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
 class FileRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -30,7 +33,12 @@ class FileRecord(BaseModel):
     processing_error: str | None
     parse_summary: dict | None
     uploaded_by: str
-    uploaded_at: Annotated[datetime, AfterValidator(_as_utc)]
+    uploaded_at: UtcDatetime
+
+
+class FileList(BaseModel):
+    files: list[FileRecord]
+    total: int
 
 
 class ErrorInfo(BaseModel):

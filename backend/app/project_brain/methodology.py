@@ -1,0 +1,364 @@
+"""Versioned experimental methodology: drafting, review and activation."""
+
+import logging
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database.brain_repositories import ExperimentRepository, MethodologyRepository
+from app.database.models import (
+    MethodologyRequirement,
+    MethodologyStatus,
+    MethodologyVersion,
+    ProjectFile,
+    RequirementKind,
+    RequirementOrigin,
+    ReviewStatus,
+    utc_now,
+)
+from app.database.repositories import FileRepository
+from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
+from app.project_brain.requirements import check_value, conflicting_kinds
+
+# Log IDs only: requirement content may be sensitive research information.
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class VersionRef:
+    """Locates a version. Every lookup starts from the authorised project."""
+
+    project_id: uuid.UUID
+    experiment_id: uuid.UUID
+    number: int
+
+
+@dataclass(frozen=True)
+class RequirementView:
+    requirement: MethodologyRequirement
+    source_file: ProjectFile | None
+    latest_source_version: int | None
+
+
+@dataclass(frozen=True)
+class MethodologyView:
+    version: MethodologyVersion
+    requirements: list[RequirementView]
+
+
+class MethodologyService:
+    """Callers must already have checked access to the project."""
+
+    def __init__(self, session: Session):
+        self._session = session
+        self._experiments = ExperimentRepository(session)
+        self._methodologies = MethodologyRepository(session)
+        self._files = FileRepository(session)
+
+    # Reading
+
+    def get_verified(
+        self, project_id: uuid.UUID, experiment_id: uuid.UUID
+    ) -> MethodologyView:
+        """The active version with verified requirements only.
+
+        This is what methodology validation should use.
+        """
+        self._require_experiment(project_id, experiment_id)
+        active = self._methodologies.get_active(experiment_id)
+        if active is None:
+            raise NotFoundError(
+                "no_active_methodology", "This experiment has no active methodology."
+            )
+        return self._view(active, only=ReviewStatus.VERIFIED)
+
+    def list_versions(
+        self, project_id: uuid.UUID, experiment_id: uuid.UUID
+    ) -> Sequence[MethodologyVersion]:
+        self._require_experiment(project_id, experiment_id)
+        return self._methodologies.list_versions(experiment_id)
+
+    def get_version(self, ref: VersionRef) -> MethodologyView:
+        return self._view(self._require_version(ref))
+
+    # Drafting
+
+    def create_draft(
+        self, project_id: uuid.UUID, experiment_id: uuid.UUID, *, user_id: str
+    ) -> MethodologyView:
+        """Start a draft, copying verified requirements from the active version."""
+        self._require_experiment(project_id, experiment_id)
+        draft = MethodologyVersion(
+            experiment_id=experiment_id,
+            version=self._methodologies.latest_number(experiment_id) + 1,
+            status=MethodologyStatus.DRAFT,
+            created_by=user_id,
+        )
+        with self._transaction(
+            "draft_exists", "This experiment already has a draft. Edit or activate it."
+        ):
+            self._methodologies.add(draft)
+            active = self._methodologies.get_active(experiment_id)
+            if active:
+                self._copy_verified(active, draft)
+        logger.info("Draft created experiment=%s id=%s", experiment_id, draft.id)
+        return self._view(draft)
+
+    def add_requirement(
+        self,
+        ref: VersionRef,
+        *,
+        kind: RequirementKind,
+        value: object,
+        origin: RequirementOrigin,
+        source_file_id: uuid.UUID | None,
+        source_page: int | None,
+        source_section: str | None,
+        user_id: str,
+    ) -> RequirementView:
+        source = {
+            "source_file_id": source_file_id,
+            "source_page": source_page,
+            "source_section": source_section,
+        }
+        with self._editing(ref) as draft:
+            self._check_source(ref.project_id, origin, **source)
+            requirement = MethodologyRequirement(
+                methodology_version_id=draft.id,
+                kind=kind,
+                value=check_value(kind, value),
+                origin=origin,
+                created_by=user_id,
+                **source,
+            )
+            _set_initial_review(requirement, user_id)
+            self._methodologies.add(requirement)
+        return self._views([requirement])[0]
+
+    def update_requirement(
+        self, ref: VersionRef, requirement_id: uuid.UUID, changes: dict, *, user_id: str
+    ) -> RequirementView:
+        """Apply ``changes`` (value and/or source fields) to a draft requirement.
+
+        Any earlier review no longer applies to the changed content, so the
+        requirement returns to the status it would have if newly added.
+        """
+        if not changes:
+            raise InvalidError("no_changes", "Provide at least one field to change.")
+        with self._editing(ref) as draft:
+            requirement = self._require_requirement(draft, requirement_id)
+            source = {
+                "source_file_id": requirement.source_file_id,
+                "source_page": requirement.source_page,
+                "source_section": requirement.source_section,
+            }
+            if changes.get("source_file_id", source["source_file_id"]) != (
+                source["source_file_id"]
+            ):
+                # The old page and section describe a different file.
+                source = dict.fromkeys(source)
+            source |= {field: changes[field] for field in source if field in changes}
+            # Check before assigning, so the database never sees a bad reference.
+            self._check_source(ref.project_id, requirement.origin, **source)
+            if "value" in changes:
+                requirement.value = check_value(requirement.kind, changes["value"])
+            for field, new_value in source.items():
+                setattr(requirement, field, new_value)
+            _set_initial_review(requirement, user_id)
+        return self._views([requirement])[0]
+
+    def delete_requirement(self, ref: VersionRef, requirement_id: uuid.UUID) -> None:
+        with self._editing(ref) as draft:
+            self._methodologies.delete_requirement(
+                self._require_requirement(draft, requirement_id)
+            )
+
+    # Review and activation
+
+    def review_requirement(
+        self,
+        ref: VersionRef,
+        requirement_id: uuid.UUID,
+        decision: ReviewStatus,
+        *,
+        user_id: str,
+    ) -> RequirementView:
+        with self._editing(ref) as draft:
+            requirement = self._require_requirement(draft, requirement_id)
+            _set_review(requirement, decision, user_id)
+        logger.info("Reviewed requirement=%s as %s", requirement_id, decision.value)
+        return self._views([requirement])[0]
+
+    def activate(self, ref: VersionRef, *, user_id: str) -> MethodologyView:
+        """Make a draft active and archive its predecessor, in one transaction."""
+        with self._editing(ref) as draft:
+            self._check_ready(draft)
+            previous = self._methodologies.get_active(ref.experiment_id)
+            if previous:
+                previous.status = MethodologyStatus.ARCHIVED
+                self._session.flush()  # free the "one active version" slot first
+            draft.status = MethodologyStatus.ACTIVE
+            draft.activated_by = user_id
+            draft.activated_at = utc_now()
+        logger.info("Activated experiment=%s id=%s", ref.experiment_id, draft.id)
+        return self._view(draft)
+
+    # Helpers
+
+    @contextmanager
+    def _transaction(self, code: str, message: str) -> Iterator[None]:
+        """Commit on success; undo everything on any error."""
+        try:
+            yield
+            self._session.commit()
+        except IntegrityError as error:
+            self._session.rollback()
+            raise ConflictError(code, message) from error
+        except BaseException:
+            self._session.rollback()
+            raise
+
+    @contextmanager
+    def _editing(self, ref: VersionRef) -> Iterator[MethodologyVersion]:
+        """The only way to change a version: locks it and insists it is a draft."""
+        with self._transaction(
+            "edit_conflict", "The methodology changed at the same time. Try again."
+        ):
+            version = self._require_version(ref)
+            if not self._methodologies.lock_draft(version.id):
+                raise ConflictError(
+                    "version_not_editable",
+                    "Only drafts can be changed. Create a new draft instead.",
+                )
+            yield version
+
+    def _check_ready(self, draft: MethodologyVersion) -> None:
+        requirements = self._methodologies.list_requirements(draft.id)
+        if any(r.review_status is ReviewStatus.SUGGESTED for r in requirements):
+            raise ConflictError(
+                "unreviewed_requirements",
+                "Verify or reject every suggested requirement first.",
+            )
+        verified = [r for r in requirements if r.review_status is ReviewStatus.VERIFIED]
+        if not verified:
+            raise ConflictError(
+                "no_verified_requirements", "Add at least one verified requirement."
+            )
+        if conflicts := conflicting_kinds((r.kind, r.value) for r in verified):
+            names = ", ".join(kind.value for kind in conflicts)
+            raise ConflictError(
+                "conflicting_requirements",
+                f"More than one verified requirement describes the same thing: {names}.",
+            )
+
+    def _copy_verified(
+        self, source: MethodologyVersion, target: MethodologyVersion
+    ) -> None:
+        for original in self._methodologies.list_requirements(source.id):
+            if original.review_status is not ReviewStatus.VERIFIED:
+                continue
+            self._methodologies.add(
+                MethodologyRequirement(
+                    methodology_version_id=target.id,
+                    kind=original.kind,
+                    value=original.value,
+                    origin=original.origin,
+                    source_file_id=original.source_file_id,
+                    source_page=original.source_page,
+                    source_section=original.source_section,
+                    review_status=original.review_status,
+                    reviewed_by=original.reviewed_by,
+                    reviewed_at=original.reviewed_at,
+                    created_by=original.created_by,
+                    created_at=original.created_at,
+                )
+            )
+
+    def _check_source(
+        self,
+        project_id: uuid.UUID,
+        origin: RequirementOrigin,
+        *,
+        source_file_id: uuid.UUID | None,
+        source_page: int | None,
+        source_section: str | None,
+    ) -> None:
+        if source_file_id is None:
+            if source_page or source_section:
+                raise InvalidError(
+                    "source_file_required", "A page or section needs a source file."
+                )
+            if origin is RequirementOrigin.EXTRACTED:
+                raise InvalidError(
+                    "source_file_required",
+                    "Extracted requirements must name their source file.",
+                )
+        elif self._files.get(project_id, source_file_id) is None:
+            # Same answer for "missing" and "in another project".
+            raise InvalidError(
+                "source_file_not_found", "The source file is not in this project."
+            )
+
+    def _require_experiment(
+        self, project_id: uuid.UUID, experiment_id: uuid.UUID
+    ) -> None:
+        if self._experiments.get(project_id, experiment_id) is None:
+            raise NotFoundError("experiment_not_found", "Experiment not found.")
+
+    def _require_version(self, ref: VersionRef) -> MethodologyVersion:
+        self._require_experiment(ref.project_id, ref.experiment_id)
+        version = self._methodologies.get_version(ref.experiment_id, ref.number)
+        if version is None:
+            raise NotFoundError(
+                "methodology_version_not_found", "Methodology version not found."
+            )
+        return version
+
+    def _require_requirement(
+        self, version: MethodologyVersion, requirement_id: uuid.UUID
+    ) -> MethodologyRequirement:
+        requirement = self._methodologies.get_requirement(version.id, requirement_id)
+        if requirement is None:
+            raise NotFoundError("requirement_not_found", "Requirement not found.")
+        return requirement
+
+    def _view(
+        self, version: MethodologyVersion, only: ReviewStatus | None = None
+    ) -> MethodologyView:
+        requirements = self._methodologies.list_requirements(version.id)
+        if only:
+            requirements = [r for r in requirements if r.review_status is only]
+        return MethodologyView(version, self._views(requirements))
+
+    def _views(
+        self, requirements: Sequence[MethodologyRequirement]
+    ) -> list[RequirementView]:
+        files = self._methodologies.source_files(
+            r.source_file_id for r in requirements if r.source_file_id
+        )
+        return [
+            RequirementView(r, *files.get(r.source_file_id, (None, None)))
+            for r in requirements
+        ]
+
+
+def _set_initial_review(requirement: MethodologyRequirement, user_id: str) -> None:
+    """A researcher's own entry is verified; an extracted one needs review."""
+    if requirement.origin is RequirementOrigin.MANUAL:
+        _set_review(requirement, ReviewStatus.VERIFIED, user_id)
+    else:
+        requirement.review_status = ReviewStatus.SUGGESTED
+        requirement.reviewed_by = None
+        requirement.reviewed_at = None
+
+
+def _set_review(
+    requirement: MethodologyRequirement, status: ReviewStatus, user_id: str
+) -> None:
+    requirement.review_status = status
+    requirement.reviewed_by = user_id
+    requirement.reviewed_at = utc_now()

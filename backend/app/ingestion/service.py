@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -84,6 +85,11 @@ class IngestionService:
             record.processing_status.value,
         )
         return record
+
+    def list_files(
+        self, project_id: uuid.UUID, *, limit: int, offset: int
+    ) -> tuple[Sequence[ProjectFile], int]:
+        return self._files.list(project_id, limit=limit, offset=offset)
 
     def _parse(self, record: ProjectFile) -> None:
         # Synchronous for V1. To use a job queue later, enqueue the file ID here

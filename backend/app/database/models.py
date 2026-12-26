@@ -1,4 +1,4 @@
-"""Database models needed by file ingestion."""
+"""Database models for projects, file ingestion and Project Brain."""
 
 import enum
 import uuid
@@ -10,9 +10,11 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -111,5 +113,110 @@ class ProjectFile(Base):
 
     uploaded_by: Mapped[str] = mapped_column(String(255))
     uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class Experiment(Base):
+    __tablename__ = "experiments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class MethodologyStatus(str, enum.Enum):
+    DRAFT = "draft"  # the only editable state
+    ACTIVE = "active"  # what validation should use
+    ARCHIVED = "archived"  # replaced, kept so old reports stay reproducible
+
+
+class RequirementKind(str, enum.Enum):
+    SAMPLE_SIZE = "sample_size"
+    VARIABLE = "variable"
+    MEASUREMENT_INTERVAL = "measurement_interval"
+    DURATION = "duration"
+    GROUP = "group"
+    EXPECTED_RANGE = "expected_range"
+
+
+class RequirementOrigin(str, enum.Enum):
+    MANUAL = "manual"  # entered by a researcher
+    EXTRACTED = "extracted"  # proposed by software from a document
+
+
+class ReviewStatus(str, enum.Enum):
+    SUGGESTED = "suggested"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+def _one_per_experiment(status: MethodologyStatus) -> Index:
+    condition = text(f"status = '{status.value}'")
+    return Index(
+        f"uq_methodology_versions_one_{status.value}",
+        "experiment_id",
+        unique=True,
+        sqlite_where=condition,
+        postgresql_where=condition,
+    )
+
+
+class MethodologyVersion(Base):
+    __tablename__ = "methodology_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "experiment_id", "version", name="uq_methodology_versions_version"
+        ),
+        _one_per_experiment(MethodologyStatus.ACTIVE),
+        _one_per_experiment(MethodologyStatus.DRAFT),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experiments.id"))
+    version: Mapped[int]
+    status: Mapped[MethodologyStatus] = mapped_column(
+        _string_enum(MethodologyStatus), default=MethodologyStatus.DRAFT
+    )
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    activated_by: Mapped[str | None] = mapped_column(String(255))
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MethodologyRequirement(Base):
+    """One testable requirement. ``value`` is checked by ``project_brain``."""
+
+    __tablename__ = "methodology_requirements"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    methodology_version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("methodology_versions.id"), index=True
+    )
+    kind: Mapped[RequirementKind] = mapped_column(_string_enum(RequirementKind))
+    value: Mapped[dict] = mapped_column(JSON)
+
+    origin: Mapped[RequirementOrigin] = mapped_column(_string_enum(RequirementOrigin))
+    # Each ProjectFile row is one exact file version, so this never drifts.
+    source_file_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_files.id")
+    )
+    source_page: Mapped[int | None]
+    source_section: Mapped[str | None] = mapped_column(String(255))
+
+    review_status: Mapped[ReviewStatus] = mapped_column(_string_enum(ReviewStatus))
+    reviewed_by: Mapped[str | None] = mapped_column(String(255))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )

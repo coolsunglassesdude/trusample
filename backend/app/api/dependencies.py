@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database.repositories import FileRepository, ProjectRepository
 from app.ingestion.service import IngestionService
+from app.project_brain.experiments import ExperimentService
+from app.project_brain.methodology import MethodologyService
 
 
 def get_settings(request: Request) -> Settings:
@@ -73,5 +75,15 @@ def get_ingestion_service(
     )
 
 
+def get_experiment_service(session: SessionDep) -> ExperimentService:
+    return ExperimentService(session)
+
+
+def get_methodology_service(session: SessionDep) -> MethodologyService:
+    return MethodologyService(session)
+
+
 ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
+ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
+MethodologyDep = Annotated[MethodologyService, Depends(get_methodology_service)]

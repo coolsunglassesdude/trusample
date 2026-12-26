@@ -1,11 +1,17 @@
-"""File upload endpoint."""
+"""File upload and listing endpoints."""
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 
 from app.api.dependencies import CurrentUserId, IngestionDep, ProjectAccess, SettingsDep
-from app.api.schemas import ErrorInfo, FileRecord, RejectedFile, UploadResponse
+from app.api.schemas import (
+    ErrorInfo,
+    FileList,
+    FileRecord,
+    RejectedFile,
+    UploadResponse,
+)
 from app.database.models import SourceType
 from app.ingestion.errors import IngestionError
 from app.integrations.local import from_browser_upload
@@ -68,3 +74,17 @@ def upload_files(
     if rejected:
         response.status_code = 207 if accepted else (500 if server_fault else 422)
     return UploadResponse(accepted=accepted, rejected=rejected)
+
+
+@router.get("/files", response_model=FileList)
+def list_files(
+    project_id: ProjectAccess,
+    ingestion: IngestionDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+):
+    """List every version of every file in the project, newest first."""
+    records, total = ingestion.list_files(project_id, limit=limit, offset=offset)
+    return FileList(
+        files=[FileRecord.model_validate(record) for record in records], total=total
+    )

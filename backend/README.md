@@ -1,6 +1,7 @@
 # TruSample backend
 
-FastAPI service. Currently implements file integration and the common ingestion pipeline.
+FastAPI service. Implements file integration, the common ingestion pipeline, and
+experimental methodology (the first part of Project Brain).
 
 ## Run locally (PowerShell, from `backend/`)
 
@@ -36,4 +37,20 @@ validates it, stores the original, records it, and runs the matching parser.
 - Uploading the same file again adds a new version. Earlier versions are kept.
 - `completed` means the file could be read. It says nothing about data quality.
 - To add a source, build an `IncomingFile`. To add a format, see `ingestion/file_types.py`.
+
+## How methodology works
+
+A project has experiments; each experiment has numbered methodology versions made of
+structured requirements (`project_brain/requirements.py` defines the allowed values).
+
+- Only a draft can be edited. To change an active version, create a new draft: it starts
+  as a copy of the active version's verified requirements.
+- Requirements entered by a researcher are verified. Extracted ones are suggestions until
+  reviewed, and editing one resets its review.
+- Activating a draft archives the previous active version. Archived versions never change.
+- Validation code should call `MethodologyService.get_verified()`.
+- Services in `project_brain/` own the transaction; their repositories never commit.
+
+## Changing the database
+
 - After changing models: `python -m alembic revision --autogenerate -m "description"`.

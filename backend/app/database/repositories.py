@@ -1,6 +1,7 @@
 """Database access for projects and file records."""
 
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -25,6 +26,27 @@ class ProjectRepository:
 class FileRepository:
     def __init__(self, session: Session):
         self._session = session
+
+    def get(self, project_id: uuid.UUID, file_id: uuid.UUID) -> ProjectFile | None:
+        record = self._session.get(ProjectFile, file_id)
+        return record if record and record.project_id == project_id else None
+
+    def list(
+        self, project_id: uuid.UUID, *, limit: int, offset: int
+    ) -> tuple[Sequence[ProjectFile], int]:
+        """Return one page, newest first, and the total number of files."""
+        in_project = ProjectFile.project_id == project_id
+        records = self._session.scalars(
+            select(ProjectFile)
+            .where(in_project)
+            .order_by(ProjectFile.uploaded_at.desc(), ProjectFile.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        total = self._session.scalar(
+            select(func.count()).select_from(ProjectFile).where(in_project)
+        )
+        return records, total or 0
 
     def add_as_next_version(self, **fields) -> ProjectFile:
         """Insert a record, numbering it after any earlier versions.

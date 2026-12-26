@@ -6,11 +6,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import sessionmaker
 
-from app.api import routes_files
+from app.api import routes_experiments, routes_files, routes_methodology
 from app.api.body_limit import BodyLimitMiddleware
+from app.api.errors import handle_brain_error
 from app.config import Settings
 from app.database.connection import create_db_engine
 from app.ingestion.storage import LocalOriginalStorage
+from app.project_brain.errors import BrainError
 
 logger = logging.getLogger(__name__)
 
@@ -39,5 +41,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["*"],
         )
 
+    app.add_exception_handler(BrainError, handle_brain_error)
     app.include_router(routes_files.router)
+    app.include_router(routes_experiments.router)
+    app.include_router(routes_methodology.router)
     return app
