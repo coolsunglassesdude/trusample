@@ -1,7 +1,7 @@
-"""Request and response shapes for experiments and methodology."""
+"""Request and response shapes for Project Brain."""
 
 import uuid
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,11 +9,15 @@ from app.api.schemas import UtcDatetime
 from app.database.models import (
     MethodologyStatus,
     RequirementKind,
+    ProjectFile,
     RequirementOrigin,
+    ResearchKind,
     ReviewStatus,
 )
 from app.project_brain.methodology import MethodologyView, RequirementView
+from app.project_brain.overview import BrainOverview
 from app.project_brain.requirements import Label
+from app.project_brain.research import ResearchView
 
 PageNumber = Annotated[int, Field(ge=1, le=1_000_000)]
 
@@ -65,12 +69,25 @@ class ReviewRequest(_Request):
 
 
 class SourceFile(BaseModel):
-    """The exact file version a requirement came from."""
+    """A reference to one exact file version."""
 
     id: uuid.UUID
     original_filename: str
     version: int
     newer_version_available: bool
+
+    @classmethod
+    def from_file(
+        cls, file: ProjectFile | None, latest_version: int | None
+    ) -> "SourceFile | None":
+        if file is None:
+            return None
+        return cls(
+            id=file.id,
+            original_filename=file.original_filename,
+            version=file.version,
+            newer_version_available=latest_version > file.version,
+        )
 
 
 class RequirementRecord(_Record):
@@ -90,15 +107,9 @@ class RequirementRecord(_Record):
     @classmethod
     def from_view(cls, view: RequirementView) -> "RequirementRecord":
         record = cls.model_validate(view.requirement)
-        if view.source_file:
-            record.source_file = SourceFile(
-                id=view.source_file.id,
-                original_filename=view.source_file.original_filename,
-                version=view.source_file.version,
-                newer_version_available=(
-                    view.latest_source_version > view.source_file.version
-                ),
-            )
+        record.source_file = SourceFile.from_file(
+            view.source_file, view.latest_source_version
+        )
         return record
 
 
@@ -127,3 +138,91 @@ class MethodologyDetail(MethodologyVersionRecord):
             RequirementRecord.from_view(item) for item in view.requirements
         ]
         return detail
+
+
+class ResearchCreate(_Request):
+    """Provide either ``content`` or ``file_id``, never both."""
+
+    kind: ResearchKind
+    title: Label
+    content: str | None = None
+    file_id: uuid.UUID | None = None
+    experiment_id: uuid.UUID | None = None
+
+
+class ResearchUpdate(_Request):
+    """Send only the fields to change.
+
+    To swap text for a file, send ``content: null`` with the new ``file_id`` (and
+    the reverse), so that written text is never discarded by accident.
+    """
+
+    # Optional to send, but may not be null.
+    kind: ResearchKind = Field(default=None)
+    title: Label = Field(default=None)
+    content: str | None = None
+    file_id: uuid.UUID | None = None
+    experiment_id: uuid.UUID | None = None
+
+
+class ResearchSummary(_Record):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    experiment_id: uuid.UUID | None
+    kind: ResearchKind
+    title: str
+    content_preview: str | None = None  # the start of the text, for text items
+    file: SourceFile | None = None
+    created_by: str
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+    @classmethod
+    def from_view(cls, view: ResearchView) -> Self:
+        record = cls.model_validate(view.item)
+        record.content_preview = view.preview
+        record.file = SourceFile.from_file(view.file, view.latest_file_version)
+        return record
+
+
+class ResearchRecord(ResearchSummary):
+    content: str | None
+
+
+class ResearchList(BaseModel):
+    items: list[ResearchSummary]
+    total: int
+
+
+class ProjectSummary(_Record):
+    id: uuid.UUID
+    name: str
+    created_at: UtcDatetime
+
+
+class ExperimentOverview(ExperimentRecord):
+    # The active version with verified requirements only; null if none is active.
+    active_methodology: MethodologyDetail | None = None
+
+
+class BrainRecord(BaseModel):
+    project: ProjectSummary
+    experiments: list[ExperimentOverview]
+    research: ResearchList  # newest items; compare with ``total`` for more
+
+    @classmethod
+    def from_overview(cls, overview: BrainOverview) -> "BrainRecord":
+        experiments = []
+        for experiment in overview.experiments:
+            record = ExperimentOverview.model_validate(experiment)
+            if view := overview.methodologies.get(experiment.id):
+                record.active_methodology = MethodologyDetail.from_view(view)
+            experiments.append(record)
+        return cls(
+            project=ProjectSummary.model_validate(overview.project),
+            experiments=experiments,
+            research=ResearchList(
+                items=[ResearchSummary.from_view(v) for v in overview.research],
+                total=overview.research_total,
+            ),
+        )

@@ -5,18 +5,20 @@ changes to several rows succeed or fail together.
 """
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, defer
 
 from app.database.models import (
     Experiment,
     MethodologyRequirement,
     MethodologyStatus,
     MethodologyVersion,
-    ProjectFile,
+    ResearchItem,
 )
+
+PREVIEW_LENGTH = 200
 
 
 class ExperimentRepository:
@@ -67,6 +69,16 @@ class MethodologyRepository:
             )
         )
 
+    def list_active(self, project_id: uuid.UUID) -> Sequence[MethodologyVersion]:
+        return self._session.scalars(
+            select(MethodologyVersion)
+            .join(Experiment, Experiment.id == MethodologyVersion.experiment_id)
+            .where(
+                Experiment.project_id == project_id,
+                MethodologyVersion.status == MethodologyStatus.ACTIVE,
+            )
+        ).all()
+
     def latest_number(self, experiment_id: uuid.UUID) -> int:
         return (
             self._session.scalar(
@@ -107,32 +119,50 @@ class MethodologyRepository:
         return None
 
     def list_requirements(
-        self, version_id: uuid.UUID
+        self, *version_ids: uuid.UUID
     ) -> Sequence[MethodologyRequirement]:
         return self._session.scalars(
             select(MethodologyRequirement)
-            .where(MethodologyRequirement.methodology_version_id == version_id)
+            .where(MethodologyRequirement.methodology_version_id.in_(version_ids))
             .order_by(MethodologyRequirement.created_at, MethodologyRequirement.id)
         ).all()
 
     def delete_requirement(self, requirement: MethodologyRequirement) -> None:
         self._session.delete(requirement)
 
-    def source_files(
-        self, file_ids: Iterable[uuid.UUID]
-    ) -> dict[uuid.UUID, tuple[ProjectFile, int]]:
-        """Map each file ID to its record and the newest version that exists."""
-        newer = aliased(ProjectFile)
-        latest = (
-            select(func.max(newer.version))
-            .where(
-                newer.project_id == ProjectFile.project_id,
-                newer.lineage_key == ProjectFile.lineage_key,
-            )
-            .correlate(ProjectFile)
-            .scalar_subquery()
-        )
+
+class ResearchRepository:
+    def __init__(self, session: Session):
+        self._session = session
+
+    def add(self, item: ResearchItem) -> None:
+        self._session.add(item)
+
+    def get(self, project_id: uuid.UUID, item_id: uuid.UUID) -> ResearchItem | None:
+        item = self._session.get(ResearchItem, item_id)
+        return item if item and item.project_id == project_id else None
+
+    def list(
+        self, project_id: uuid.UUID, *, limit: int, offset: int
+    ) -> tuple[list[tuple[ResearchItem, str | None]], int]:
+        """Return one page of (item, start of its text), and the total number.
+
+        The full text is not loaded, because it can be long.
+        """
+        in_project = ResearchItem.project_id == project_id
         rows = self._session.execute(
-            select(ProjectFile, latest).where(ProjectFile.id.in_(set(file_ids)))
+            select(ResearchItem, func.substr(ResearchItem.content, 1, PREVIEW_LENGTH))
+            .options(defer(ResearchItem.content))
+            .where(in_project)
+            .order_by(ResearchItem.created_at.desc(), ResearchItem.id)
+            .limit(limit)
+            .offset(offset)
         )
-        return {file.id: (file, newest) for file, newest in rows}
+        items = [(item, preview) for item, preview in rows]
+        total = self._session.scalar(
+            select(func.count()).select_from(ResearchItem).where(in_project)
+        )
+        return items, total or 0
+
+    def delete(self, item: ResearchItem) -> None:
+        self._session.delete(item)

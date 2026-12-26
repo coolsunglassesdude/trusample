@@ -1,7 +1,7 @@
 # TruSample backend
 
 FastAPI service. Implements file integration, the common ingestion pipeline, and
-experimental methodology (the first part of Project Brain).
+Project Brain (experimental methodology and research context), and dataset inspection.
 
 ## Run locally (PowerShell, from `backend/`)
 
@@ -47,9 +47,34 @@ structured requirements (`project_brain/requirements.py` defines the allowed val
   as a copy of the active version's verified requirements.
 - Requirements entered by a researcher are verified. Extracted ones are suggestions until
   reviewed, and editing one resets its review.
+- A measurement interval may name a variable. One without a variable is the default for
+  every variable that has no interval of its own.
 - Activating a draft archives the previous active version. Archived versions never change.
 - Validation code should call `MethodologyService.get_verified()`.
 - Services in `project_brain/` own the transaction; their repositories never commit.
+
+## How research context works
+
+A research item belongs to a project, and optionally to one of its experiments. It holds
+either written text or a reference to an uploaded file, never both.
+
+- A reference stays on the exact file version chosen, even when a newer one is uploaded.
+- Deleting an item never deletes the file.
+- Research items are context only. Never use them as validation rules.
+- `GET /api/projects/{project_id}/brain` combines experiments, active verified
+  methodology and the newest research items.
+
+## How datasets work
+
+A dataset is one table (a CSV, or one Excel sheet) in one exact file version, registered
+for one experiment. Registering it inspects it; nothing is saved if that fails.
+
+- Values are read exactly as written: "None", "NA" and "007" are never converted.
+- An inspection stores column names, counts and findings, never the data itself.
+- Findings are observations. Deciding what is an error belongs to validation.
+- Revised data becomes a new dataset that names the one it replaces.
+- `TRUSAMPLE_MAX_DATASET_CELLS` limits the size, because inspection runs during the
+  request. A million cells took about 1 second for CSV and 7 to 13 for Excel.
 
 ## Changing the database
 

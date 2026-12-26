@@ -1,10 +1,12 @@
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.connection import create_db_engine
@@ -56,4 +58,30 @@ def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
     command.upgrade(config, "head")
     with Session(engine) as session:
         assert session.scalars(select(ProjectFile)).one().storage_key == "key"
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "content, file_id, file_version",
+    [(None, None, None), ("text", "f", 1), (None, "f", None), ("text", None, 1)],
+)
+def test_migrated_database_enforces_text_or_file(
+    tmp_path, monkeypatch, content, file_id, file_version
+):
+    url = f"sqlite:///{(tmp_path / 'rules.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    command.upgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "head")
+    engine = create_db_engine(url)
+    with engine.connect() as connection:
+        connection.execute(text("PRAGMA foreign_keys=OFF"))
+        insert = text(
+            "INSERT INTO research_items (id, project_id, kind, title, content, file_id,"
+            " file_version, created_by, created_at, updated_at) VALUES"
+            " ('i', 'p', 'note', 't', :content, :file_id, :file_version, 'a', 'd', 'd')"
+        )
+        with pytest.raises(IntegrityError, match="CHECK"):
+            connection.execute(
+                insert,
+                {"content": content, "file_id": file_id, "file_version": file_version},
+            )
     engine.dispose()

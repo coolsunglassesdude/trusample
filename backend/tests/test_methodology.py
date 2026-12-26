@@ -16,12 +16,14 @@ from app.database.models import (
     RequirementKind,
 )
 from app.project_brain.errors import InvalidError
-from app.project_brain.requirements import check_value
+from app.project_brain.requirements import check_value, conflicting_kinds
 
 VALID = {
     "sample_size": {"count": 30, "group": None},
     "variable": {"name": "Plant height", "unit": "cm", "required": True},
-    "measurement_interval": {"every": 24, "unit": "hour", "tolerance": 1},
+    "measurement_interval": {
+        "variable": "Plant height", "every": 24, "unit": "hour", "tolerance": 1
+    },
     "duration": {"amount": 6, "unit": "week"},
     "group": {"name": "Control"},
     "expected_range": {"variable": "Height", "min": 0, "max": 200, "unit": "cm"},
@@ -116,6 +118,8 @@ def test_each_kind_is_stored(lab, kind):
         ("measurement_interval", {"every": 24}),
         ("measurement_interval", {"every": 24, "unit": "fortnight"}),
         ("measurement_interval", {"every": 24, "unit": "hour", "tolerance": -1}),
+        ("measurement_interval", {"variable": " ", "every": 24, "unit": "hour"}),
+        ("measurement_interval", {"variable": 5, "every": 24, "unit": "hour"}),
         ("duration", {"amount": -1, "unit": "week"}),
         ("duration", {"amount": "6", "unit": "week"}),
         ("group", {"name": ""}),
@@ -410,6 +414,32 @@ def test_activation_requires_review_and_content(lab):
         ("variable", {"name": "Height"}, {"name": "Light"}, False),
         ("duration", {"amount": 6, "unit": "week"}, {"amount": 5, "unit": "week"}, True),
         ("group", {"name": "Control"}, {"name": "Treated"}, False),
+        # Height daily and soil weekly is fine; two answers for height is not.
+        (
+            "measurement_interval",
+            {"variable": "Height", "every": 1, "unit": "day"},
+            {"variable": "Soil pH", "every": 1, "unit": "week"},
+            False,
+        ),
+        (
+            "measurement_interval",
+            {"variable": "Height", "every": 1, "unit": "day"},
+            {"variable": "height", "every": 1, "unit": "week"},
+            True,
+        ),
+        # A general default plus an exception.
+        (
+            "measurement_interval",
+            {"every": 1, "unit": "day"},
+            {"variable": "Soil pH", "every": 1, "unit": "week"},
+            False,
+        ),
+        (
+            "measurement_interval",
+            {"every": 1, "unit": "day"},
+            {"every": 1, "unit": "week"},
+            True,
+        ),
     ],
 )
 def test_conflicting_requirements_block_activation(lab, kind, first, second, conflict):
@@ -531,6 +561,15 @@ def test_every_methodology_route_enforces_project_access(lab):
             )
             assert response.status_code == status, (method, path)
     assert lab.get(1) == before
+
+
+def test_intervals_saved_before_variables_existed_still_work():
+    interval = RequirementKind.MEASUREMENT_INTERVAL
+    old = {"every": 24.0, "unit": "hour", "tolerance": None}
+    assert check_value(interval, old) == {**old, "variable": None}
+    assert conflicting_kinds([(interval, old), (interval, old)]) == [interval]
+    named = {**old, "variable": "Height"}
+    assert conflicting_kinds([(interval, old), (interval, named)]) == []
 
 
 def test_values_that_are_not_objects_are_rejected():

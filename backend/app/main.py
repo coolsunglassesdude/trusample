@@ -3,12 +3,20 @@
 import logging
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import sessionmaker
 
-from app.api import routes_experiments, routes_files, routes_methodology
+from app.api import (
+    routes_brain,
+    routes_datasets,
+    routes_experiments,
+    routes_files,
+    routes_methodology,
+    routes_research,
+)
 from app.api.body_limit import BodyLimitMiddleware
-from app.api.errors import handle_brain_error
+from app.api.errors import handle_brain_error, handle_validation_error
 from app.config import Settings
 from app.database.connection import create_db_engine
 from app.ingestion.storage import LocalOriginalStorage
@@ -42,7 +50,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.add_exception_handler(BrainError, handle_brain_error)
+    app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.include_router(routes_files.router)
     app.include_router(routes_experiments.router)
     app.include_router(routes_methodology.router)
+    app.include_router(routes_research.router)
+    app.include_router(routes_brain.router)
+    app.include_router(routes_datasets.router)
     return app

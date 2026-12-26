@@ -51,6 +51,8 @@ class Variable(_Value):
 
 
 class MeasurementInterval(_Value):
+    # None is the default for every variable without an interval of its own.
+    variable: Label | None = None
     every: float = Field(gt=0)
     unit: TimeUnit
     tolerance: float | None = Field(default=None, ge=0)  # same unit; None = unstated
@@ -94,6 +96,7 @@ _VALUE_MODELS: dict[RequirementKind, type[_Value]] = {
 _SUBJECT_FIELDS = {
     RequirementKind.SAMPLE_SIZE: "group",
     RequirementKind.VARIABLE: "name",
+    RequirementKind.MEASUREMENT_INTERVAL: "variable",
     RequirementKind.GROUP: "name",
     RequirementKind.EXPECTED_RANGE: "variable",
 }

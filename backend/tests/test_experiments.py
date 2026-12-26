@@ -3,19 +3,7 @@ import uuid
 import pytest
 from conftest import CSV
 
-from app.database.models import Experiment, Project, ProjectMember
-
-
-@pytest.fixture
-def other_project(env):
-    """A second project that alice can also access."""
-    project_id = uuid.uuid4()
-    with env.app.state.session_factory() as session:
-        session.add(Project(id=project_id, name="Other"))
-        session.flush()
-        session.add(ProjectMember(project_id=project_id, user_id="alice"))
-        session.commit()
-    return project_id
+from app.database.models import Experiment
 
 
 def test_files_are_listed_newest_first_within_one_project(env, other_project):
@@ -76,6 +64,8 @@ def test_create_and_list_experiments(env, other_project):
 def test_invalid_experiments_are_rejected(env, body):
     response = env.client.post(f"/api/projects/{env.project_id}/experiments", json=body)
     assert response.status_code == 422
+    # The usual FastAPI error format, without repeating what was submitted.
+    assert all(set(e) == {"type", "loc", "msg"} for e in response.json()["detail"])
 
 
 @pytest.mark.parametrize("path", ["files", "experiments"])

@@ -1,11 +1,11 @@
 """Database access for projects and file records."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.database.models import Project, ProjectFile, ProjectMember
 
@@ -18,6 +18,9 @@ class ProjectRepository:
 
     def exists(self, project_id: uuid.UUID) -> bool:
         return self._session.get(Project, project_id) is not None
+
+    def get(self, project_id: uuid.UUID) -> Project | None:
+        return self._session.get(Project, project_id)
 
     def is_member(self, project_id: uuid.UUID, user_id: str) -> bool:
         return self._session.get(ProjectMember, (project_id, user_id)) is not None
@@ -47,6 +50,25 @@ class FileRepository:
             select(func.count()).select_from(ProjectFile).where(in_project)
         )
         return records, total or 0
+
+    def with_latest_versions(
+        self, file_ids: Iterable[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[ProjectFile, int]]:
+        """Map each file ID to its record and the newest version that exists."""
+        newer = aliased(ProjectFile)
+        latest = (
+            select(func.max(newer.version))
+            .where(
+                newer.project_id == ProjectFile.project_id,
+                newer.lineage_key == ProjectFile.lineage_key,
+            )
+            .correlate(ProjectFile)
+            .scalar_subquery()
+        )
+        rows = self._session.execute(
+            select(ProjectFile, latest).where(ProjectFile.id.in_(set(file_ids)))
+        )
+        return {file.id: (file, newest) for file, newest in rows}
 
     def add_as_next_version(self, **fields) -> ProjectFile:
         """Insert a record, numbering it after any earlier versions.

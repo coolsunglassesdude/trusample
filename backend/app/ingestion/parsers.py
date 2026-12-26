@@ -7,6 +7,7 @@ copies belong to the later dataset-preparation component.
 
 import csv
 import io
+from collections.abc import Iterator
 from typing import BinaryIO, Callable
 
 from openpyxl import load_workbook
@@ -27,15 +28,27 @@ def _text_reader(stream: BinaryIO) -> tuple[io.TextIOWrapper, str]:
     return io.TextIOWrapper(stream, encoding=encoding, newline=""), encoding
 
 
-def parse_csv(stream: BinaryIO) -> dict:
+def open_csv(
+    stream: BinaryIO, header_row: int = 1
+) -> tuple[Iterator[list[str]], str, str]:
+    """Return the rows, encoding and delimiter of a CSV file.
+
+    The delimiter is judged from the header, since title lines above it may not
+    contain one.
+    """
     text, encoding = _text_reader(stream)
-    first_line = next((line for line in text if line.strip()), "")
-    delimiter = max(",;\t|", key=first_line.count)  # ties resolve to the comma
+    lines = (line for n, line in enumerate(text, 1) if n >= header_row and line.strip())
+    delimiter = max(",;\t|", key=next(lines, "").count)  # ties resolve to the comma
     text.seek(0)
+    return csv.reader(text, delimiter=delimiter, strict=True), encoding, delimiter
+
+
+def parse_csv(stream: BinaryIO) -> dict:
+    reader, encoding, delimiter = open_csv(stream)
     try:
         # Rows of uneven length are allowed: that is a finding for the
         # validation engine to report, not a reason to refuse the file.
-        rows = sum(1 for row in csv.reader(text, delimiter=delimiter, strict=True) if row)
+        rows = sum(1 for row in reader if row)
     except csv.Error:
         raise ParseError("The CSV structure is malformed (check quotation marks).")
     return {

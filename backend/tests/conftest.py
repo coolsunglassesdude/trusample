@@ -80,6 +80,18 @@ def env(make_env):
     return make_env()
 
 
+@pytest.fixture
+def other_project(env):
+    """A second project that alice can also access."""
+    project_id = uuid.uuid4()
+    with env.app.state.session_factory() as session:
+        session.add(Project(id=project_id, name="Other"))
+        session.flush()
+        session.add(ProjectMember(project_id=project_id, user_id="alice"))
+        session.commit()
+    return project_id
+
+
 @pytest.fixture(scope="session")
 def xlsx_bytes():
     workbook = Workbook()

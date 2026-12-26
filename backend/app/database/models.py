@@ -7,11 +7,13 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
     Index,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -216,6 +218,77 @@ class MethodologyRequirement(Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(255))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class ResearchKind(str, enum.Enum):
+    NOTE = "note"
+    BACKGROUND = "background"
+    DOCUMENT = "document"
+    RESEARCH_DATA = "research_data"
+
+
+class ResearchItem(Base):
+    """Context for interpreting results. Never a source of validation rules.
+
+    Holds either written text or a reference to one exact uploaded file version.
+    """
+
+    __tablename__ = "research_items"
+    __table_args__ = (
+        CheckConstraint(
+            "(content IS NULL) <> (file_id IS NULL)",
+            name="ck_research_items_text_or_file",
+        ),
+        CheckConstraint(
+            "(file_id IS NULL) = (file_version IS NULL)",
+            name="ck_research_items_file_version",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id"), index=True
+    )
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("experiments.id")
+    )
+    kind: Mapped[ResearchKind] = mapped_column(_string_enum(ResearchKind))
+    title: Mapped[str] = mapped_column(String(255))
+    content: Mapped[str | None] = mapped_column(Text)
+    # The ID alone identifies the exact version; the number is kept for tracing.
+    file_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_files.id"))
+    file_version: Mapped[int | None]
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Dataset(Base):
+    """One table in one exact file version, registered for one experiment.
+
+    Revised data becomes a new dataset, so earlier results stay traceable.
+    """
+
+    __tablename__ = "datasets"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id"), index=True
+    )
+    experiment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experiments.id"))
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_files.id"))
+    file_version: Mapped[int]
+    sheet_name: Mapped[str | None] = mapped_column(String(255))  # Excel only
+    header_row: Mapped[int]
+    replaces_dataset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("datasets.id")
+    )
+    # Structure and counts only; never the data itself.
+    inspection: Mapped[dict] = mapped_column(JSON)
     created_by: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now

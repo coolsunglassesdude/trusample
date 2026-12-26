@@ -6,7 +6,6 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.brain_repositories import ExperimentRepository, MethodologyRepository
@@ -23,6 +22,7 @@ from app.database.models import (
 from app.database.repositories import FileRepository
 from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
 from app.project_brain.requirements import check_value, conflicting_kinds
+from app.project_brain.transactions import transaction
 
 # Log IDs only: requirement content may be sensitive research information.
 logger = logging.getLogger(__name__)
@@ -76,6 +76,21 @@ class MethodologyService:
             )
         return self._view(active, only=ReviewStatus.VERIFIED)
 
+    def get_all_verified(self, project_id: uuid.UUID) -> dict[uuid.UUID, MethodologyView]:
+        """Like ``get_verified``, for every experiment that has an active version."""
+        versions = self._methodologies.list_active(project_id)
+        requirements = self._methodologies.list_requirements(*(v.id for v in versions))
+        views = self._views(
+            [r for r in requirements if r.review_status is ReviewStatus.VERIFIED]
+        )
+        return {
+            version.experiment_id: MethodologyView(
+                version,
+                [v for v in views if v.requirement.methodology_version_id == version.id],
+            )
+            for version in versions
+        }
+
     def list_versions(
         self, project_id: uuid.UUID, experiment_id: uuid.UUID
     ) -> Sequence[MethodologyVersion]:
@@ -98,8 +113,10 @@ class MethodologyService:
             status=MethodologyStatus.DRAFT,
             created_by=user_id,
         )
-        with self._transaction(
-            "draft_exists", "This experiment already has a draft. Edit or activate it."
+        with transaction(
+            self._session,
+            "draft_exists",
+            "This experiment already has a draft. Edit or activate it.",
         ):
             self._methodologies.add(draft)
             active = self._methodologies.get_active(experiment_id)
@@ -210,23 +227,12 @@ class MethodologyService:
     # Helpers
 
     @contextmanager
-    def _transaction(self, code: str, message: str) -> Iterator[None]:
-        """Commit on success; undo everything on any error."""
-        try:
-            yield
-            self._session.commit()
-        except IntegrityError as error:
-            self._session.rollback()
-            raise ConflictError(code, message) from error
-        except BaseException:
-            self._session.rollback()
-            raise
-
-    @contextmanager
     def _editing(self, ref: VersionRef) -> Iterator[MethodologyVersion]:
         """The only way to change a version: locks it and insists it is a draft."""
-        with self._transaction(
-            "edit_conflict", "The methodology changed at the same time. Try again."
+        with transaction(
+            self._session,
+            "edit_conflict",
+            "The methodology changed at the same time. Try again.",
         ):
             version = self._require_version(ref)
             if not self._methodologies.lock_draft(version.id):
@@ -337,7 +343,7 @@ class MethodologyService:
     def _views(
         self, requirements: Sequence[MethodologyRequirement]
     ) -> list[RequirementView]:
-        files = self._methodologies.source_files(
+        files = self._files.with_latest_versions(
             r.source_file_id for r in requirements if r.source_file_id
         )
         return [

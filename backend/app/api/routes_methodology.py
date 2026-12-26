@@ -26,7 +26,12 @@ router = APIRouter(
 _EXAMPLE_VALUES = {
     "sample_size": {"count": 30, "group": None},
     "variable": {"name": "Plant height", "unit": "cm", "required": True},
-    "measurement_interval": {"every": 24, "unit": "hour", "tolerance": 1},
+    "measurement_interval": {
+        "variable": "Plant height",
+        "every": 24,
+        "unit": "hour",
+        "tolerance": 1,
+    },
     "duration": {"amount": 6, "unit": "week"},
     "group": {"name": "Control"},
     "expected_range": {"variable": "Plant height", "min": 0, "max": 200, "unit": "cm"},

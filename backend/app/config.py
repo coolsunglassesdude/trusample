@@ -26,5 +26,8 @@ class Settings(BaseSettings):
     # An .xlsx is a zip archive; this stops small files that expand enormously.
     max_xlsx_uncompressed_bytes: int = Field(default=300 * MB, gt=0)
 
+    # Dataset inspection runs during the request, so this limits how long it takes.
+    max_dataset_cells: int = Field(default=1_000_000, gt=0)
+
     allowed_file_types: list[Literal["csv", "xlsx", "txt"]] = ["csv", "xlsx", "txt"]
     cors_origins: list[str] = []
