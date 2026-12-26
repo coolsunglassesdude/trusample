@@ -1,0 +1,115 @@
+"""Database models needed by file ingestion."""
+
+import enum
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class SourceType(str, enum.Enum):
+    LOCAL_UPLOAD = "local_upload"
+    LOCAL_FOLDER = "local_folder"
+    GOOGLE_DRIVE = "google_drive"
+    ONEDRIVE = "onedrive"
+
+
+class ProcessingStatus(str, enum.Enum):
+    UPLOADED = "uploaded"  # original stored and recorded
+    PENDING = "pending"  # waiting: no parser is registered for this type yet
+    PROCESSING = "processing"
+    COMPLETED = "completed"  # the file could be read; NOT a data-quality verdict
+    FAILED = "failed"  # original kept, but it could not be read
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _string_enum(enum_class: type[enum.Enum]) -> Enum:
+    # Stored as plain strings, so adding a value needs no database type change.
+    return Enum(
+        enum_class,
+        native_enum=False,
+        length=32,
+        values_callable=lambda members: [m.value for m in members],
+    )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class ProjectMember(Base):
+    """Grants a user access to a project.
+
+    ``user_id`` is the opaque ID supplied by whichever auth provider is chosen.
+    """
+
+    __tablename__ = "project_members"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+
+
+class ProjectFile(Base):
+    """The standard record for one exact, immutable version of an original file."""
+
+    __tablename__ = "project_files"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id", "lineage_key", "version", name="uq_project_files_version"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    original_filename: Mapped[str] = mapped_column(String(255))
+
+    source_type: Mapped[SourceType] = mapped_column(_string_enum(SourceType))
+    # Path inside the selected folder, for folder uploads.
+    source_path: Mapped[str | None] = mapped_column(String(500))
+    # The provider's own file ID, for Google Drive and OneDrive.
+    source_file_id: Mapped[str | None] = mapped_column(String(255))
+
+    # Files sharing a lineage key within a project are versions of one another.
+    lineage_key: Mapped[str] = mapped_column(String(600))
+    version: Mapped[int]
+
+    file_type: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(255), unique=True)
+
+    processing_status: Mapped[ProcessingStatus] = mapped_column(
+        _string_enum(ProcessingStatus), default=ProcessingStatus.UPLOADED
+    )
+    processing_error: Mapped[str | None] = mapped_column(String(255))
+    parse_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+    uploaded_by: Mapped[str] = mapped_column(String(255))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )

@@ -1,0 +1,6 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+# Local database and uploaded research files: never commit these.
+var/

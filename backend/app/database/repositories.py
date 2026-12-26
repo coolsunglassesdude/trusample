@@ -1,0 +1,55 @@
+"""Database access for projects and file records."""
+
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database.models import Project, ProjectFile, ProjectMember
+
+_VERSION_ATTEMPTS = 5
+
+
+class ProjectRepository:
+    def __init__(self, session: Session):
+        self._session = session
+
+    def exists(self, project_id: uuid.UUID) -> bool:
+        return self._session.get(Project, project_id) is not None
+
+    def is_member(self, project_id: uuid.UUID, user_id: str) -> bool:
+        return self._session.get(ProjectMember, (project_id, user_id)) is not None
+
+
+class FileRepository:
+    def __init__(self, session: Session):
+        self._session = session
+
+    def add_as_next_version(self, **fields) -> ProjectFile:
+        """Insert a record, numbering it after any earlier versions.
+
+        The unique constraint settles races between simultaneous uploads of the
+        same file; the loser simply retries with the next number.
+        """
+        for attempt in range(1, _VERSION_ATTEMPTS + 1):
+            latest = self._session.scalar(
+                select(func.max(ProjectFile.version)).where(
+                    ProjectFile.project_id == fields["project_id"],
+                    ProjectFile.lineage_key == fields["lineage_key"],
+                )
+            )
+            record = ProjectFile(**fields, version=(latest or 0) + 1)
+            self._session.add(record)
+            try:
+                self._session.commit()
+                return record
+            except IntegrityError:
+                self._session.rollback()
+                if attempt == _VERSION_ATTEMPTS:
+                    raise
+        raise AssertionError("unreachable")
+
+    def save(self, record: ProjectFile) -> None:
+        self._session.add(record)
+        self._session.commit()

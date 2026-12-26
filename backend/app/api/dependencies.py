@@ -1,0 +1,77 @@
+"""Shared request dependencies, including the access checks."""
+
+import uuid
+from collections.abc import Iterator
+from typing import Annotated
+
+from fastapi import Depends, Header, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.database.repositories import FileRepository, ProjectRepository
+from app.ingestion.service import IngestionService
+
+
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_session(request: Request) -> Iterator[Session]:
+    with request.app.state.session_factory() as session:
+        yield session
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def get_current_user_id(
+    settings: SettingsDep, x_user_id: Annotated[str | None, Header()] = None
+) -> str:
+    """THE place to plug in real authentication.
+
+    Replace this body with verification of the chosen provider's session or
+    token, returning its stable user ID. Nothing else needs to change.
+    """
+    if settings.auth_mode == "disabled":
+        raise HTTPException(
+            503, {"code": "auth_not_configured", "message": "Sign-in is not set up."}
+        )
+    # "dev_header": trusts the caller. Local development only.
+    if not x_user_id or len(x_user_id) > 255:
+        raise HTTPException(
+            401, {"code": "not_authenticated", "message": "Sign-in is required."}
+        )
+    return x_user_id
+
+
+CurrentUserId = Annotated[str, Depends(get_current_user_id)]
+
+
+def require_project_access(
+    project_id: uuid.UUID, user_id: CurrentUserId, session: SessionDep
+) -> uuid.UUID:
+    """Allow only members of an existing project. Use on every project route."""
+    projects = ProjectRepository(session)
+    if not projects.exists(project_id):
+        raise HTTPException(
+            404, {"code": "project_not_found", "message": "Project not found."}
+        )
+    if not projects.is_member(project_id, user_id):
+        raise HTTPException(
+            403,
+            {"code": "forbidden", "message": "You do not have access to this project."},
+        )
+    return project_id
+
+
+def get_ingestion_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> IngestionService:
+    return IngestionService(
+        settings, request.app.state.storage, FileRepository(session)
+    )
+
+
+ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
+IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
