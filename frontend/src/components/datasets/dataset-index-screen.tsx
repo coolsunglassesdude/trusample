@@ -39,7 +39,7 @@ export function DatasetIndexScreen({ projectId }: { projectId: string }) {
       cell: (version) => (
         <div className="min-w-36">
           <Link
-            href={datasetHref(projectId, version.datasetId, version.version) ?? "#"}
+            href={datasetHref(projectId, version.datasetId, version.version)}
             className="font-bold hover:text-brand hover:underline"
           >
             {version.name}
@@ -107,7 +107,7 @@ export function DatasetIndexScreen({ projectId }: { projectId: string }) {
               action={
                 <ButtonLink
                   variant="primary"
-                  href={projectScreenHref(projectId, "uploads") ?? routes.project(projectId)}
+                  href={projectScreenHref(projectId, "uploads")}
                 >
                   Upload Dataset
                 </ButtonLink>

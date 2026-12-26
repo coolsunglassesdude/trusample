@@ -13,6 +13,8 @@ import type {
   ProjectBrainStatus,
   ProjectStatus,
   ReadinessStep,
+  ReportStatus,
+  ReportType,
   RequirementKind,
   ReviewStatus,
   RunStatus,
@@ -163,6 +165,27 @@ export const feedbackLabels: Record<FeedbackRating, string> = {
   helpful: "Helpful",
   insufficient: "Insufficient explanation",
   investigate: "Needs further investigation",
+};
+
+export const reportTypeLabels: Record<ReportType, { label: string; description: string }> = {
+  validation: {
+    label: "Validation Report",
+    description: "The findings from Python and your review. No AI text.",
+  },
+  explanations: {
+    label: "AI Explanation Report",
+    description: "The current AI explanations and their research evidence.",
+  },
+  combined: {
+    label: "Combined Research Data Quality Report",
+    description: "Findings, your review, AI explanations and research evidence.",
+  },
+};
+
+export const reportStatusLabels: Record<ReportStatus, Label> = {
+  generating: { label: "Generating", tone: "blue" },
+  ready: { label: "Ready", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
 };
 
 export const activityLabels: Record<ActivityType, string> = {

@@ -7,7 +7,7 @@ import { Card, Section } from "@/components/shared/card";
 import { Field, Select } from "@/components/shared/form";
 import { EmptyState, InlineError } from "@/components/shared/states";
 import { useSubmission } from "@/hooks/use-submission";
-import { documentHref, projectScreenHref, routes } from "@/navigation/routes";
+import { documentHref, projectScreenHref } from "@/navigation/routes";
 import { services } from "@/services";
 import type { ColumnMapping as Mapping, DatasetOverview } from "@/types";
 import { pluralize } from "@/utils/format";
@@ -190,7 +190,7 @@ function NoMethodology({ overview }: { overview: DatasetOverview }) {
             : "Upload the methodology for this experiment and verify it to map columns to its variables."
         }
         action={
-          <ButtonLink href={href ?? routes.project(projectId)}>
+          <ButtonLink href={href}>
             {unverifiedMethodology ? "Review methodology" : "Open Project Brain"}
           </ButtonLink>
         }

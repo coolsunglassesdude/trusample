@@ -1,7 +1,7 @@
 import { type LucideIcon, Upload } from "lucide-react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/shared/badge";
-import { Button, ButtonLink } from "@/components/shared/button";
+import { ButtonLink } from "@/components/shared/button";
 import { Card } from "@/components/shared/card";
 import { datasetHref, type ProjectScreen, projectScreenHref } from "@/navigation/routes";
 import type { ProjectBrainSummary, RecentUpload } from "@/types";
@@ -19,27 +19,11 @@ function ScreenButton({
   label: string;
   icon: LucideIcon;
 }) {
-  const href = projectScreenHref(projectId, screen);
-  const content = (
-    <>
+  return (
+    <ButtonLink href={projectScreenHref(projectId, screen)} className="w-full">
       <Icon aria-hidden className="size-4" />
       {label}
-    </>
-  );
-  if (href) {
-    return (
-      <ButtonLink href={href} className="w-full">
-        {content}
-      </ButtonLink>
-    );
-  }
-  return (
-    <>
-      <Button disabled className="w-full">
-        {content}
-      </Button>
-      <p className="mt-2 text-center text-xs text-muted">This screen is not built yet.</p>
-    </>
+    </ButtonLink>
   );
 }
 
@@ -82,20 +66,13 @@ export function ProjectBrainCard({
 }
 
 function UploadLink({ projectId, upload }: { projectId: string; upload: RecentUpload }) {
-  const href = datasetHref(projectId, upload.datasetId, upload.version);
-  const name = (
-    <>
-      {upload.name} <span className="font-normal text-muted">v{upload.version}</span>
-    </>
-  );
-  if (!href) return <span className="min-w-0 truncate">{name}</span>;
   return (
     <Link
-      href={href}
+      href={datasetHref(projectId, upload.datasetId, upload.version)}
       title={upload.filename}
       className="min-w-0 truncate font-semibold hover:text-brand hover:underline"
     >
-      {name}
+      {upload.name} <span className="font-normal text-muted">v{upload.version}</span>
     </Link>
   );
 }

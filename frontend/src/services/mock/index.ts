@@ -5,7 +5,7 @@ import { mockDatasets } from "./datasets";
 import { mockDocuments } from "./documents";
 import { mockExplanations } from "./explanations";
 import { clearFiles } from "./file-store";
-import { failExplanations, failRequests, simulateRequest } from "./network";
+import { failExplanations, failReports, failRequests, simulateRequest } from "./network";
 import {
   requireProject,
   selectActivity,
@@ -17,6 +17,7 @@ import {
   selectUploads,
 } from "./queries";
 import { createId, requireName, withActivity } from "./records";
+import { mockReports } from "./reports";
 import { createSampleDatabase } from "./sample-data";
 import { mockValidation } from "./validation";
 
@@ -131,6 +132,7 @@ export const mockServices: Services = {
   datasets: mockDatasets,
   validation: mockValidation,
   explanations: mockExplanations,
+  reports: mockReports,
 
   activity: {
     list: ({ projectId, type, page, pageSize }) =>
@@ -156,4 +158,5 @@ export const mockControls = {
   },
   failRequests,
   failExplanations,
+  failReports,
 };

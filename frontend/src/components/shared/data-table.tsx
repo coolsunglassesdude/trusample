@@ -7,7 +7,7 @@ export interface Column<T> {
   header: string;
   cell: (row: T) => ReactNode;
   /** Hide the column below this breakpoint. Keep essentials visible. */
-  hideBelow?: "sm" | "md" | "lg";
+  hideBelow?: "sm" | "md" | "lg" | "xl";
   align?: "right";
 }
 
@@ -15,6 +15,7 @@ const hideClass = {
   sm: "hidden sm:table-cell",
   md: "hidden md:table-cell",
   lg: "hidden lg:table-cell",
+  xl: "hidden xl:table-cell",
 };
 
 interface DataTableProps<T> {

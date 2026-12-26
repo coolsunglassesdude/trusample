@@ -20,6 +20,7 @@ function createSwitch(key: string) {
 }
 
 export const failRequests = createSwitch(FAIL_KEY);
+export const failReports = createSwitch("trusample.mock.failReports");
 /** Makes every other explanation fail, to show partial results and retry. */
 export const failExplanations = createSwitch(FAIL_EXPLANATIONS_KEY);
 

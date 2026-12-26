@@ -76,7 +76,7 @@ export function ValidationScreen({ projectId }: { projectId: string }) {
           action={
             <ButtonLink
               variant="primary"
-              href={projectScreenHref(projectId, "uploads") ?? routes.project(projectId)}
+              href={projectScreenHref(projectId, "uploads")}
             >
               Upload Dataset
             </ButtonLink>
@@ -401,7 +401,7 @@ function BlockedNotice({ projectId, setup }: { projectId: string; setup: Validat
   const reason = blocked.general ?? blocked.methodology;
   if (!reason) return null;
 
-  let action: { label: string; href: string | null } | null = null;
+  let action: { label: string; href: string } | null = null;
   if (!blocked.general) {
     if (!methodology) {
       action = unverifiedMethodology
@@ -435,7 +435,7 @@ function BlockedNotice({ projectId, setup }: { projectId: string; setup: Validat
         )}
         {reason}
       </p>
-      {action?.href && (
+      {action && (
         <ButtonLink size="sm" href={action.href}>
           {action.label}
         </ButtonLink>
@@ -446,7 +446,7 @@ function BlockedNotice({ projectId, setup }: { projectId: string; setup: Validat
 
 function mappingHref(projectId: string, { dataset, methodology }: ValidationSetup) {
   const href = datasetHref(projectId, dataset.datasetId, dataset.version);
-  return href && methodology ? `${href}&methodology=${methodology.documentId}#column-mapping` : href;
+  return methodology ? `${href}&methodology=${methodology.documentId}#column-mapping` : href;
 }
 
 function ConfirmedMappings({ projectId, setup }: { projectId: string; setup: ValidationSetup }) {
@@ -458,11 +458,9 @@ function ConfirmedMappings({ projectId, setup }: { projectId: string; setup: Val
       id="confirmed-mappings"
       title="Confirmed column mappings"
       action={
-        href && (
-          <Link href={href} className="text-[13px] font-semibold text-brand hover:underline">
-            Edit in Dataset Overview
-          </Link>
-        )
+        <Link href={href} className="text-[13px] font-semibold text-brand hover:underline">
+          Edit in Dataset Overview
+        </Link>
       }
     >
       {confirmed.length === 0 ? (

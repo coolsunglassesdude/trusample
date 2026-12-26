@@ -13,12 +13,14 @@ import type {
   MappingRecord,
   MockDatabase,
   PreparationRecord,
+  ReportRecord,
   RequirementRecord,
   ResearchSetRecord,
   ReviewRecord,
   RunRecord,
 } from "./database";
 import { findingId } from "./progress";
+import { writeReport } from "./report-content";
 import { getSampleResult } from "./sample-findings";
 import { retrievePassages } from "./sample-passages";
 import { createSampleTable } from "./sample-tables";
@@ -387,7 +389,7 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     ),
   ].map((item, index) => ({ ...item, id: `act-${index + 1}` }));
 
-  return {
+  const db: MockDatabase = {
     projects,
     experiments,
     documents,
@@ -401,6 +403,32 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     reviews,
     explanations: [],
     explanationFailures: [],
+    reports: [],
     activity,
+  };
+
+  // Written by the same code as any other report, from the records above.
+  const report = (id: string, runId: string, days: number): ReportRecord => {
+    const requestedAt = daysAgo(days);
+    const request = { id, type: "validation" as const, version: 1, runId, requestedAt };
+    return {
+      ...request,
+      ...writeReport(db, request, []),
+      status: "ready",
+      completedAt: requestedAt,
+      failureReason: null,
+    };
+  };
+  const reports = [report("RP-0001", "VR-0002", 58), report("RP-0002", "VR-0005", 11)];
+  return {
+    ...db,
+    reports,
+    activity: [
+      ...activity,
+      ...reports.map((item, index) => ({
+        ...event("report_generated", item.projectId, `${item.name} (${item.id})`, item.requestedAt),
+        id: `act-report-${index + 1}`,
+      })),
+    ],
   };
 }

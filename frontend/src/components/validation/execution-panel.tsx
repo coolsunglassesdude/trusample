@@ -38,7 +38,6 @@ export function ExecutionPanel({
   const status = runStatusLabels[run.status];
   const active = run.status === "queued" || run.status === "running";
   const completed = run.checks.filter((check) => check.status === "completed");
-  const results = runHref(run.projectId, "results", run.id);
 
   return (
     <Card className="p-5">
@@ -90,9 +89,9 @@ export function ExecutionPanel({
         ))}
       </div>
 
-      {run.status === "completed" && results && (
+      {run.status === "completed" && (
         <div className="mt-5 flex justify-end border-t border-line pt-4">
-          <ButtonLink variant="primary" href={results}>
+          <ButtonLink variant="primary" href={runHref(run.projectId, "results", run.id)}>
             View Results
           </ButtonLink>
         </div>

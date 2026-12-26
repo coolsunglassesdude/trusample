@@ -49,41 +49,32 @@ interface ProjectNavItem {
   icon: LucideIcon;
   /** Path below /projects/[projectId]. */
   segment: string;
-  /** False until the screen's milestone lands. Unbuilt screens are shown but not linked. */
-  built: boolean;
 }
 
 export const projectNav: ProjectNavItem[] = [
-  { screen: "overview", label: "Project Overview", icon: LayoutGrid, segment: "", built: true },
-  { screen: "brain", label: "Project Brain", icon: Brain, segment: "brain", built: true },
-  { screen: "uploads", label: "Data Upload", icon: Upload, segment: "uploads", built: true },
-  { screen: "datasets", label: "Dataset Overview", icon: Table2, segment: "datasets", built: true },
-  { screen: "validation", label: "Validation", icon: ShieldCheck, segment: "validation", built: true },
-  { screen: "results", label: "Validation Results", icon: ListChecks, segment: "results", built: true },
-  { screen: "explanations", label: "AI Explanations", icon: Sparkles, segment: "explanations", built: true },
-  { screen: "reports", label: "Reports & History", icon: FileText, segment: "reports", built: false },
+  { screen: "overview", label: "Project Overview", icon: LayoutGrid, segment: "" },
+  { screen: "brain", label: "Project Brain", icon: Brain, segment: "brain" },
+  { screen: "uploads", label: "Data Upload", icon: Upload, segment: "uploads" },
+  { screen: "datasets", label: "Dataset Overview", icon: Table2, segment: "datasets" },
+  { screen: "validation", label: "Validation", icon: ShieldCheck, segment: "validation" },
+  { screen: "results", label: "Validation Results", icon: ListChecks, segment: "results" },
+  { screen: "explanations", label: "AI Explanations", icon: Sparkles, segment: "explanations" },
+  { screen: "reports", label: "Reports & History", icon: FileText, segment: "reports" },
 ];
 
-/** The link to a project screen, or null while that screen is not built. */
-export function projectScreenHref(
-  projectId: string,
-  screen: ProjectScreen,
-  ...path: string[]
-): string | null {
-  const item = projectNav.find((candidate) => candidate.screen === screen);
-  if (!item?.built) return null;
-  return [routes.project(projectId), item.segment, ...path].filter(Boolean).join("/");
+export function projectScreenHref(projectId: string, screen: ProjectScreen, ...path: string[]) {
+  const segment = projectNav.find((item) => item.screen === screen)?.segment;
+  return [routes.project(projectId), segment, ...path].filter(Boolean).join("/");
 }
 
 /** Dataset Overview for one version, or for the latest when no version is given. */
 export function datasetHref(projectId: string, datasetId: string, version?: number | string) {
   const href = projectScreenHref(projectId, "datasets", encodeURIComponent(datasetId));
-  return href && version ? `${href}?version=${version}` : href;
+  return version ? `${href}?version=${version}` : href;
 }
 
 export function validationHref(projectId: string, datasetId: string, version?: number | string) {
   const href = projectScreenHref(projectId, "validation");
-  if (!href) return null;
   const query = new URLSearchParams({ dataset: datasetId });
   if (version) query.set("version", String(version));
   return `${href}?${query}`;
@@ -97,10 +88,16 @@ export function runHref(
   findingId?: string,
 ) {
   const href = projectScreenHref(projectId, screen, encodeURIComponent(runId));
-  return href && findingId ? `${href}?finding=${encodeURIComponent(findingId)}` : href;
+  return findingId ? `${href}?finding=${encodeURIComponent(findingId)}` : href;
 }
 
 export function documentHref(projectId: string, documentId: string) {
-  const href = projectScreenHref(projectId, "brain");
-  return href && `${href}?document=${encodeURIComponent(documentId)}`;
+  return `${projectScreenHref(projectId, "brain")}?document=${encodeURIComponent(documentId)}`;
+}
+
+/** Generated Reports, limited to one run when it is given. */
+export function reportsHref(projectId: string, runId?: string) {
+  const query = new URLSearchParams({ tab: "reports" });
+  if (runId) query.set("run", runId);
+  return `${projectScreenHref(projectId, "reports")}?${query}`;
 }

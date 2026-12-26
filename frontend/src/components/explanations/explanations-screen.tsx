@@ -23,7 +23,7 @@ import { usePolling } from "@/hooks/use-polling";
 import { useQueryParams } from "@/hooks/use-query-params";
 import { useResource } from "@/hooks/use-resource";
 import { useSubmission } from "@/hooks/use-submission";
-import { projectScreenHref, routes, runHref } from "@/navigation/routes";
+import { projectScreenHref, reportsHref, runHref } from "@/navigation/routes";
 import { ServiceError, services } from "@/services";
 import type { ExplanationStatus, FindingExplanations, RunExplanations } from "@/types";
 import { pluralize } from "@/utils/format";
@@ -53,7 +53,7 @@ export function ExplanationsScreen({ projectId, runId }: { projectId: string; ru
           error={error}
           onRetry={run.reload}
           action={
-            <ButtonLink href={projectScreenHref(projectId, "explanations") ?? routes.projects}>
+            <ButtonLink href={projectScreenHref(projectId, "explanations")}>
               View all runs
             </ButtonLink>
           }
@@ -120,7 +120,6 @@ function ExplanationWorkspace({
   const showToast = useToast();
   const { run, findings, explanations } = data;
   const results = runHref(projectId, "results", run.id);
-  const reports = projectScreenHref(projectId, "reports");
 
   const idsWith = (status: ExplanationStatus) =>
     explanations.filter((item) => item.status === status).map((item) => item.findingId);
@@ -157,7 +156,7 @@ function ExplanationWorkspace({
         }
         actions={
           <>
-            {results && <ButtonLink href={results}>Back to Validation Results</ButtonLink>}
+            <ButtonLink href={results}>Back to Validation Results</ButtonLink>
             {latest.length > 0 && (
               <Button
                 onClick={() =>
@@ -168,12 +167,10 @@ function ExplanationWorkspace({
                 Export Explanations
               </Button>
             )}
-            {reports && (
-              <ButtonLink href={reports}>
-                Proceed to Reports & History
-                <ArrowRight aria-hidden className="size-4" />
-              </ButtonLink>
-            )}
+            <ButtonLink href={reportsHref(projectId, run.id)}>
+              Proceed to Reports & History
+              <ArrowRight aria-hidden className="size-4" />
+            </ButtonLink>
           </>
         }
       />

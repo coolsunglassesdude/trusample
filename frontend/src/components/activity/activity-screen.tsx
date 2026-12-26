@@ -31,7 +31,7 @@ export function ActivityScreen() {
     <>
       <PageHeader
         title="Recent Activity"
-        description="Changes to projects, documents, datasets and validation runs, newest first."
+        description="Changes to projects, documents, datasets, validation runs and reports, newest first."
       />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <Select

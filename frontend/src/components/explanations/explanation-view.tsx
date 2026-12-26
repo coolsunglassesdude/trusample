@@ -133,11 +133,9 @@ function FindingSummary({ projectId, finding }: { projectId: string; finding: Fi
         </summary>
         <div className="mt-3 space-y-3">
           <FindingFacts projectId={projectId} finding={finding} />
-          {results && (
-            <Link href={results} className="text-[13px] font-semibold text-brand hover:underline">
-              Open in Validation Results
-            </Link>
-          )}
+          <Link href={results} className="text-[13px] font-semibold text-brand hover:underline">
+            Open in Validation Results
+          </Link>
         </div>
       </details>
     </header>
@@ -276,14 +274,12 @@ function ResearchEvidence({
         ) : (
           <p className="font-semibold">No relevant passages were found for this finding.</p>
         )}
-        {overview && (
-          <Link
-            href={`${overview}&panel=research`}
-            className="mt-4 inline-block text-[13px] font-semibold text-brand hover:underline"
-          >
-            Review the Research Set
-          </Link>
-        )}
+        <Link
+          href={`${overview}&panel=research`}
+          className="mt-4 inline-block text-[13px] font-semibold text-brand hover:underline"
+        >
+          Review the Research Set
+        </Link>
       </Card>
     </aside>
   );

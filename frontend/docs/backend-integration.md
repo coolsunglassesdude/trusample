@@ -11,7 +11,7 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 4. Delete `src/services/mock/` and `src/components/demo/`, and remove `SampleDataButton` from
    `src/components/layout/app-shell.tsx`.
 
-## Capabilities needed so far (Screens 1 to 8)
+## Capabilities needed (Screens 1 to 9)
 
 | Capability | Contract | Notes |
 | --- | --- | --- |
@@ -42,9 +42,12 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 | Read explanations | `explanations.get` | Read-only. Must never start a request to Claude |
 | Generate, retry or regenerate | `explanations.generate` | Only on the researcher's click; every success is a new version |
 | Give feedback | `explanations.giveFeedback` | Attached to one explanation version |
+| List and read reports | `reports.list`, `reports.get` | Every version; details carry the summary and preview content |
+| Generate a report | `reports.generate` | Save the exact dataset, methodology and run; a repeat is a new version. Refuse AI report types without explanations |
+| Download a report | `reports.download` | The PDF as it was generated, also after later reviews or explanations |
 
-While a document or dataset is processing, a validation run is active or explanations are being
-generated, the frontend reloads them every 1.5 seconds.
+While a document or dataset is processing, a validation run is active, or explanations or a report
+are being generated, the frontend reloads them every 1.5 seconds.
 
 Findings are exported as CSV and explanations as Markdown. Both files are built in the browser from
 loaded data. An explanation must name the model that wrote it in `generatedBy`.
@@ -61,6 +64,8 @@ use `XMLHttpRequest` for the two upload calls.
   sample results, are refused with a reason instead of reporting no findings.
 - It never contacts Claude. Explanations are prewritten text chosen by the kind of check, in
   `src/services/mock/sample-explanations.ts`, and each one is labelled as sample text.
+- It writes real PDF files from the saved report content in `src/services/mock/pdf.ts`. They use the
+  fonts built into PDF readers, so characters outside Western European alphabets print as "?".
 - It never invents requirements for an uploaded document or passages for an uploaded paper.
 - Google Drive and OneDrive are not simulated.
 
@@ -94,4 +99,7 @@ The blueprint leaves these open. Each has a working assumption in the frontend.
 | Which findings are sent to Claude? | All findings without an explanation, or one chosen finding |
 | When does an explanation have insufficient evidence? | When no Research Set passage relates to the finding |
 | Which feedback counts as needing further investigation? | The newest feedback for the finding, on any version |
+| Which explanations does a report include? | The newest version of each. Findings without one are left out of the AI part and counted |
+| Do reports carry the researcher's review? | Yes, as it was when the report was generated |
+| Can reports be deleted? | No. Every version is kept, including failed ones |
 | Can feedback be changed? | Yes. It replaces the earlier feedback on that version |

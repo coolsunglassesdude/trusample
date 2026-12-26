@@ -37,7 +37,7 @@ function useCrumbs(): Crumb[] {
     crumbs.push({ label: projectName, href: routes.project(projectId) });
     crumbs.push({
       label: screen.label,
-      href: record ? (projectScreenHref(projectId, screen.screen) ?? undefined) : undefined,
+      href: record ? projectScreenHref(projectId, screen.screen) : undefined,
     });
     if (record) crumbs.push({ label: recordLabels[screen.screen] ?? decodeURIComponent(record) });
   } else {

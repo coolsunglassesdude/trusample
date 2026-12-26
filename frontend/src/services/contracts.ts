@@ -19,6 +19,9 @@ import type {
   ProjectStatistics,
   ProjectSummary,
   RecentUpload,
+  ReportDetails,
+  ReportSummary,
+  ReportType,
   RequirementDecision,
   RequirementInput,
   ResearchDocument,
@@ -43,6 +46,7 @@ export interface Services {
   datasets: DatasetService;
   validation: ValidationService;
   explanations: ExplanationService;
+  reports: ReportService;
   activity: ActivityService;
 }
 
@@ -84,7 +88,7 @@ export interface ProjectService {
 /** Receives the share of the file sent so far, from 0 to 1. */
 export type ProgressListener = (fraction: number) => void;
 
-export interface OriginalFile {
+export interface FileDownload {
   filename: string;
   content: Blob;
 }
@@ -108,7 +112,7 @@ export interface DocumentService {
   reprocess(documentId: string): Promise<DocumentDetails>;
   /** Must refuse documents that validation runs refer to. */
   remove(documentId: string): Promise<void>;
-  downloadOriginal(documentId: string): Promise<OriginalFile>;
+  downloadOriginal(documentId: string): Promise<FileDownload>;
   addRequirement(documentId: string, input: RequirementInput): Promise<DocumentDetails>;
   decideRequirement(
     documentId: string,
@@ -142,7 +146,7 @@ export interface DatasetService {
   list(projectId: string): Promise<DatasetVersionSummary[]>;
   /** Resolves once the file is stored; processing continues afterwards. Never overwrites. */
   register(input: DatasetUpload, onProgress: ProgressListener): Promise<DatasetVersionRef>;
-  downloadOriginal(datasetId: string, version: number): Promise<OriginalFile>;
+  downloadOriginal(datasetId: string, version: number): Promise<FileDownload>;
   getOverview(selection: DatasetSelection): Promise<DatasetOverview>;
   /** Rows of the working copy, in file order. */
   listRows(
@@ -190,6 +194,19 @@ export interface ExplanationService {
   generate(runId: string, findingIds: string[]): Promise<RunExplanations>;
   /** Attached to one version. Changes neither the explanation nor the finding. */
   giveFeedback(explanationId: string, input: FeedbackInput): Promise<RunExplanations>;
+}
+
+export interface ReportService {
+  /** Newest first, every version included. */
+  list(projectId: string): Promise<ReportSummary[]>;
+  get(reportId: string): Promise<ReportDetails>;
+  /**
+   * Returns while the report is still being written. A run that already has a report of this type
+   * gets a new version. Must refuse reports with explanations when the run has none.
+   */
+  generate(runId: string, type: ReportType): Promise<ReportSummary>;
+  /** The PDF, always with the content it had when it was generated. */
+  download(reportId: string): Promise<FileDownload>;
 }
 
 export interface ActivityQuery {

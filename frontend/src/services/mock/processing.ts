@@ -1,4 +1,10 @@
-import type { DatasetVersionRecord, DocumentRecord, MockDatabase, RunRecord } from "./database";
+import type {
+  DatasetVersionRecord,
+  DocumentRecord,
+  MockDatabase,
+  ReportRecord,
+  RunRecord,
+} from "./database";
 import { runDeadline } from "./progress";
 import { withActivity } from "./records";
 
@@ -18,8 +24,16 @@ export function settleProcessing(db: MockDatabase): MockDatabase {
   const isDue = (item: DocumentRecord | DatasetVersionRecord) =>
     item.status === "processing" && (item.processingUntil ?? 0) <= now;
   const isFinished = (run: RunRecord) => run.status === "running" && runDeadline(run) <= now;
+  const isWritten = (report: ReportRecord) =>
+    report.status === "generating" && (report.dueAt ?? 0) <= now;
   const finished = db.runs.filter(isFinished);
-  if (!db.documents.some(isDue) && !db.datasetVersions.some(isDue) && finished.length === 0) {
+  const written = db.reports.filter(isWritten);
+  if (
+    !db.documents.some(isDue) &&
+    !db.datasetVersions.some(isDue) &&
+    finished.length === 0 &&
+    written.length === 0
+  ) {
     return db;
   }
 
@@ -42,7 +56,28 @@ export function settleProcessing(db: MockDatabase): MockDatabase {
         ? { ...run, status: "completed", completedAt: new Date(runDeadline(run)).toISOString() }
         : run,
     ),
+    reports: db.reports.map((report): ReportRecord => {
+      if (!isWritten(report)) return report;
+      if (report.fails) {
+        return { ...report, status: "failed", failureReason: "The PDF could not be created." };
+      }
+      const completedAt = new Date(report.dueAt ?? now).toISOString();
+      return { ...report, status: "ready", completedAt };
+    }),
   };
+  const logged = written
+    .filter((report) => !report.fails)
+    .reduce(
+      (current, report) =>
+        withActivity(
+          current,
+          "report_generated",
+          report.projectId,
+          `${report.name} (${report.id})`,
+          new Date(report.dueAt ?? now).toISOString(),
+        ),
+      next,
+    );
   return finished.reduce(
     (current, run) =>
       withActivity(
@@ -52,6 +87,6 @@ export function settleProcessing(db: MockDatabase): MockDatabase {
         run.id,
         new Date(runDeadline(run)).toISOString(),
       ),
-    next,
+    logged,
   );
 }

@@ -2,7 +2,8 @@ import type { ColumnMapping, DatasetVersionRef, DatasetVersionSummary } from "./
 import type { MethodologyRef, RequirementKind } from "./document";
 import { REQUIREMENT_KINDS } from "./document";
 
-export type RunStatus = "queued" | "running" | "completed" | "failed";
+export const RUN_STATUSES = ["queued", "running", "completed", "failed"] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
 
 export const SEVERITIES = ["error", "warning", "information", "needs_review"] as const;
 export type Severity = (typeof SEVERITIES)[number];

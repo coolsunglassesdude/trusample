@@ -193,19 +193,14 @@ function DatasetName({
   projectId: string;
   version: DatasetVersionSummary;
 }) {
-  const href = datasetHref(projectId, version.datasetId, version.version);
   return (
     <div className="min-w-36">
-      {href ? (
-        <Link
-          href={href}
-          className="font-bold hover:text-brand hover:underline"
-        >
-          {version.name}
-        </Link>
-      ) : (
-        <span className="font-bold">{version.name}</span>
-      )}
+      <Link
+        href={datasetHref(projectId, version.datasetId, version.version)}
+        className="font-bold hover:text-brand hover:underline"
+      >
+        {version.name}
+      </Link>
       <p className="text-[13px] break-all text-muted">
         {version.filename}, {formatBytes(version.sizeBytes)}
       </p>

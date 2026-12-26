@@ -8,6 +8,7 @@ import { Button, ButtonLink } from "@/components/shared/button";
 import { Card, Section } from "@/components/shared/card";
 import { DataGrid } from "@/components/shared/data-grid";
 import { Select } from "@/components/shared/form";
+import { MetadataList } from "@/components/shared/metadata-list";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatStrip } from "@/components/shared/stat-strip";
 import {
@@ -20,7 +21,7 @@ import {
 import { usePolling } from "@/hooks/use-polling";
 import { parseOption, useQueryParams } from "@/hooks/use-query-params";
 import { useResource } from "@/hooks/use-resource";
-import { projectScreenHref, routes, validationHref } from "@/navigation/routes";
+import { projectScreenHref, validationHref } from "@/navigation/routes";
 import { ServiceError, services } from "@/services";
 import type { DatasetOverview } from "@/types";
 import { formatDateTime, pluralize } from "@/utils/format";
@@ -72,7 +73,7 @@ export function DatasetScreen({ projectId, datasetId }: DatasetScreenProps) {
             overview.reload();
           }}
           action={
-            <ButtonLink href={projectScreenHref(projectId, "datasets") ?? routes.projects}>
+            <ButtonLink href={projectScreenHref(projectId, "datasets")}>
               View all datasets
             </ButtonLink>
           }
@@ -144,23 +145,14 @@ function DatasetHeader({
             }))}
             className="w-44"
           />
-          {validation && (
-            <ButtonLink variant="primary" href={validation}>
-              Proceed to Validation
-              <ArrowRight aria-hidden className="size-4" />
-            </ButtonLink>
-          )}
+          <ButtonLink variant="primary" href={validation}>
+            Proceed to Validation
+            <ArrowRight aria-hidden className="size-4" />
+          </ButtonLink>
         </>
       }
     >
-      <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
-        {metadata.map((item) => (
-          <div key={item.label} className="flex min-w-0 gap-1.5">
-            <dt className="text-muted">{item.label}</dt>
-            <dd className="font-semibold break-all">{item.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <MetadataList items={metadata} />
     </PageHeader>
   );
 }
@@ -286,7 +278,7 @@ function NotInspected({ overview }: { overview: DatasetOverview }) {
       description={overview.inspectionError ?? "Processing failed, so there is nothing to show."}
       action={
         <ButtonLink
-          href={projectScreenHref(overview.projectId, "uploads") ?? routes.project(overview.projectId)}
+          href={projectScreenHref(overview.projectId, "uploads")}
         >
           Go to Data Upload
         </ButtonLink>

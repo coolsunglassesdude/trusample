@@ -7,6 +7,7 @@ import type {
   MethodologyRequirement,
   PreparationKind,
   Project,
+  ReportDetails,
   ResearchDocument,
   ResearchSet,
   ReviewStatus,
@@ -74,6 +75,14 @@ export interface PreparationRecord {
 
 export type ResearchSetRecord = ResearchSet & { datasetId: string; version: number };
 
+/** The content is saved with the report, so it can never drift from what was generated. */
+export type ReportRecord = Omit<ReportDetails, "sizeBytes"> & {
+  sizeBytes: number;
+  /** Set for simulated requests; see processing.ts. */
+  dueAt?: number;
+  fails?: boolean;
+};
+
 /** Set while simulated processing is running; see processing.ts. */
 interface Processing {
   processingUntil?: number;
@@ -98,12 +107,13 @@ export interface MockDatabase {
   reviews: ReviewRecord[];
   explanations: ExplanationRecord[];
   explanationFailures: ExplanationFailure[];
+  reports: ReportRecord[];
   activity: Omit<ActivityEvent, "projectName">[];
 }
 
 /** Bump the suffix whenever the record shapes or sample data change. */
 const KEY_PREFIX = "trusample.mock.v";
-const STORAGE_KEY = `${KEY_PREFIX}6`;
+const STORAGE_KEY = `${KEY_PREFIX}7`;
 
 let cache: MockDatabase | null = null;
 
@@ -150,6 +160,7 @@ export function createEmptyDatabase(): MockDatabase {
     reviews: [],
     explanations: [],
     explanationFailures: [],
+    reports: [],
     activity: [],
   };
 }

@@ -18,17 +18,14 @@ function RunTitle({
   showProject: boolean;
   screen: RunScreen;
 }) {
-  const title = `${run.dataset.name} v${run.dataset.version}`;
-  const href = runHref(run.projectId, screen, run.id);
   return (
     <div className="min-w-40">
-      {href ? (
-        <Link href={href} className="font-bold hover:text-brand hover:underline">
-          {title}
-        </Link>
-      ) : (
-        <span className="font-bold">{title}</span>
-      )}
+      <Link
+        href={runHref(run.projectId, screen, run.id)}
+        className="font-bold hover:text-brand hover:underline"
+      >
+        {run.dataset.name} v{run.dataset.version}
+      </Link>
       <p className="text-[13px] text-muted">
         {showProject ? `${run.id}, ${run.projectName}` : run.id}
       </p>
@@ -65,7 +62,9 @@ export function RunTable({
         run.findingCounts ? (
           <FindingCountList counts={run.findingCounts} />
         ) : (
-          <span className="text-muted">None recorded</span>
+          <span className="text-muted">
+            {run.status === "failed" ? "None recorded" : "Not finished"}
+          </span>
         ),
     },
     {

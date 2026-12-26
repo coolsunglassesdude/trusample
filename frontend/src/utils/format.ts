@@ -24,6 +24,13 @@ export function formatDateTime(iso: string): string {
   return dateTimeFormat.format(new Date(iso));
 }
 
+/** The local day as YYYY-MM-DD, the value a date field uses. */
+export function toDateValue(iso: string): string {
+  const date = new Date(iso);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 /** "3 hours ago" within a week, then a plain date. */
 export function formatRelative(iso: string): string {
   const elapsed = Date.now() - new Date(iso).getTime();

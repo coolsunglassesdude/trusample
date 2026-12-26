@@ -22,7 +22,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** What Python observed and the rule it applied. */
 export function FindingFacts({ projectId, finding }: { projectId: string; finding: Finding }) {
   const { requirement } = finding;
-  const href = requirement && documentHref(projectId, requirement.methodology.documentId);
   return (
     <dl className="divide-y divide-line border-y border-line">
       <Fact label="Affected column">{finding.column ?? "Not limited to one column"}</Fact>
@@ -37,11 +36,12 @@ export function FindingFacts({ projectId, finding }: { projectId: string; findin
           <>
             <span className="mt-1.5 block">{requirement.statement}</span>
             <span className="mt-0.5 block text-[13px] font-normal text-muted">
-              {href && (
-                <Link href={href} className="font-semibold text-brand hover:underline">
-                  {requirement.methodology.filename} v{requirement.methodology.version}
-                </Link>
-              )}
+              <Link
+                href={documentHref(projectId, requirement.methodology.documentId)}
+                className="font-semibold text-brand hover:underline"
+              >
+                {requirement.methodology.filename} v{requirement.methodology.version}
+              </Link>
               {requirement.source && `, ${requirement.source}`}
             </span>
           </>

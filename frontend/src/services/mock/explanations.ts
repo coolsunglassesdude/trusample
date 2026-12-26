@@ -29,7 +29,7 @@ function selectStatus(db: MockDatabase, findingId: string): FindingExplanations 
   return { ...base, status: versions.length > 0 ? "completed" : "not_generated" };
 }
 
-function selectExplanations(db: MockDatabase, runId: string): RunExplanations {
+export function selectExplanations(db: MockDatabase, runId: string): RunExplanations {
   const results = selectResults(db, runId);
   return {
     ...results,

@@ -22,7 +22,7 @@ import { ExecutionPanel } from "@/components/validation/execution-panel";
 import { usePolling } from "@/hooks/use-polling";
 import { parseOption, useQueryParams } from "@/hooks/use-query-params";
 import { useResource } from "@/hooks/use-resource";
-import { projectScreenHref, routes, runHref, validationHref } from "@/navigation/routes";
+import { projectScreenHref, reportsHref, runHref, validationHref } from "@/navigation/routes";
 import { ServiceError, services } from "@/services";
 import {
   type Finding,
@@ -66,7 +66,7 @@ export function ResultsScreen({ projectId, runId }: { projectId: string; runId: 
           error={error}
           onRetry={results.reload}
           action={
-            <ButtonLink href={projectScreenHref(projectId, "results") ?? routes.projects}>
+            <ButtonLink href={projectScreenHref(projectId, "results")}>
               View all runs
             </ButtonLink>
           }
@@ -99,7 +99,10 @@ export function ResultsScreen({ projectId, runId }: { projectId: string; runId: 
         status={<StatusBadge tone={runLabel.tone}>{runLabel.label}</StatusBadge>}
         actions={
           <>
-            {validation && <ButtonLink href={validation}>Return to Validation</ButtonLink>}
+            <ButtonLink href={validation}>Return to Validation</ButtonLink>
+            {run.status === "completed" && (
+              <ButtonLink href={reportsHref(projectId, run.id)}>Reports</ButtonLink>
+            )}
             {findings.length > 0 && (
               <>
                 <Button
@@ -111,12 +114,10 @@ export function ResultsScreen({ projectId, runId }: { projectId: string; runId: 
                   <Download aria-hidden className="size-4" />
                   Export Findings
                 </Button>
-                {explanations && (
-                  <ButtonLink variant="primary" href={explanations}>
-                    AI Explanations
-                    <ArrowRight aria-hidden className="size-4" />
-                  </ButtonLink>
-                )}
+                <ButtonLink variant="primary" href={explanations}>
+                  AI Explanations
+                  <ArrowRight aria-hidden className="size-4" />
+                </ButtonLink>
               </>
             )}
           </>
@@ -271,7 +272,7 @@ function Findings({ projectId, results, onChange }: FindingsProps) {
         <p className="text-[13px] text-muted">
           Findings come from Python and are never changed.{" "}
           <Link
-            href={runHref(projectId, "explanations", results.run.id) ?? routes.project(projectId)}
+            href={runHref(projectId, "explanations", results.run.id)}
             className="font-semibold text-brand hover:underline"
           >
             AI Explanations

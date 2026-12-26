@@ -3,7 +3,6 @@
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
 import { Skeleton } from "@/components/shared/states";
 import {
   datasetHref,
@@ -11,6 +10,7 @@ import {
   projectNav,
   projectScreenHref,
   type ProjectScreen,
+  reportsHref,
   routes,
   runHref,
   validationHref,
@@ -74,7 +74,7 @@ function GlobalNavigation({ collapsed, onNavigate }: SidebarProps) {
 
 /**
  * Moving between Dataset Overview and Validation keeps the dataset version being worked on, and
- * moving between Validation, its results and the explanations keeps the run.
+ * moving between Validation, its results, the explanations and the reports keeps the run.
  * The link for the current screen stays plain, so it leads back to the screen's start.
  */
 function useScreenHref(projectId: string) {
@@ -82,7 +82,7 @@ function useScreenHref(projectId: string) {
   const params = useSearchParams();
   const [, , , segment, record] = pathname.split("/");
   const version = params.get("version") ?? undefined;
-  return (screen: ProjectScreen): string | null => {
+  return (screen: ProjectScreen): string => {
     if (screen === "validation" && segment === "datasets" && record) {
       return validationHref(projectId, decodeURIComponent(record), version);
     }
@@ -91,10 +91,13 @@ function useScreenHref(projectId: string) {
       return datasetHref(projectId, chosen, version);
     }
     if ((screen === "results" || screen === "explanations") && segment !== screen) {
-      const openRun = segment === "validation" ? params.get("run") : record;
+      const openRun = segment === "validation" || segment === "reports" ? params.get("run") : record;
       if (openRun && segment !== "datasets") {
         return runHref(projectId, screen, decodeURIComponent(openRun));
       }
+    }
+    if (screen === "reports" && record && (segment === "results" || segment === "explanations")) {
+      return reportsHref(projectId, decodeURIComponent(record));
     }
     return projectScreenHref(projectId, screen);
   };
@@ -140,15 +143,13 @@ function ProjectNavigation({
       <nav aria-label="Project">
         <ul className={cn("space-y-0.5", collapsed && "mt-2 border-t border-line pt-2")}>
           {projectNav.map((item) => {
-            const href = screenHref(item.screen);
-            if (!href) return <UnbuiltItem key={item.screen} {...item} collapsed={collapsed} />;
             const active = (pathname.split("/")[3] ?? "") === item.segment;
             return (
               <NavLink
                 key={item.screen}
                 label={item.label}
                 icon={item.icon}
-                href={href}
+                href={screenHref(item.screen)}
                 active={active}
                 collapsed={collapsed}
                 onNavigate={onNavigate}
@@ -189,34 +190,6 @@ function NavLink({
         <Icon aria-hidden className="size-[18px] shrink-0" strokeWidth={active ? 2.25 : 1.9} />
         {!collapsed && label}
       </Link>
-    </li>
-  );
-}
-
-/** A screen from the blueprint whose milestone has not landed yet. */
-function UnbuiltItem({
-  label,
-  icon: Icon,
-  collapsed,
-}: {
-  label: string;
-  icon: LucideIcon;
-  collapsed?: boolean;
-}): ReactNode {
-  return (
-    <li
-      title={`${label}: not built yet`}
-      className={cn(itemClass, "text-gray-400", collapsed && "justify-center px-0")}
-    >
-      <Icon aria-hidden className="size-[18px] shrink-0" strokeWidth={1.9} />
-      {collapsed ? (
-        <span className="sr-only">{label}, not built yet</span>
-      ) : (
-        <>
-          <span className="truncate">{label}</span>
-          <span className="ml-auto text-[11px] font-semibold">Soon</span>
-        </>
-      )}
     </li>
   );
 }

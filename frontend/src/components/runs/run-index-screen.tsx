@@ -70,7 +70,7 @@ export function RunIndexScreen({ projectId, screen }: RunIndexScreenProps) {
               action={
                 <ButtonLink
                   variant="primary"
-                  href={projectScreenHref(projectId, "validation") ?? routes.project(projectId)}
+                  href={projectScreenHref(projectId, "validation")}
                 >
                   Go to Validation
                 </ButtonLink>

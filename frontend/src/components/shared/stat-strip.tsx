@@ -1,10 +1,13 @@
+import { cn } from "@/utils/cn";
+
 export interface Stat {
   label: string;
-  value: number;
+  /** Text is for facts that are not a count, such as a date. */
+  value: number | string;
   hint?: string;
 }
 
-/** Four headline numbers in one ruled strip. */
+/** Four headline facts in one ruled strip. */
 export function StatStrip({ label, stats }: { label: string; stats: Stat[] }) {
   return (
     <dl
@@ -14,8 +17,13 @@ export function StatStrip({ label, stats }: { label: string; stats: Stat[] }) {
       {stats.map((stat) => (
         <div key={stat.label} className="flex flex-col bg-white px-4 py-4 sm:px-5">
           <dt className="text-[13px] font-semibold text-muted">{stat.label}</dt>
-          <dd className="mt-1 text-2xl font-bold tabular-nums">
-            {stat.value.toLocaleString("en")}
+          <dd
+            className={cn(
+              "mt-1 font-bold tabular-nums",
+              typeof stat.value === "number" ? "text-2xl" : "text-lg/8 sm:text-2xl",
+            )}
+          >
+            {typeof stat.value === "number" ? stat.value.toLocaleString("en") : stat.value}
           </dd>
           {stat.hint && <dd className="mt-0.5 text-xs text-muted">{stat.hint}</dd>}
         </div>

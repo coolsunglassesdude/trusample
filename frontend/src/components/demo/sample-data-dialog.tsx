@@ -53,7 +53,7 @@ export function SampleDataButton() {
         open={open && !pending}
         onClose={() => setOpen(false)}
         title="You are viewing sample data"
-        description="The TruSample backend is not connected. Projects, files, findings and AI explanations here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too. CSV files are read so you can inspect them, other files are not, and none of your files can be validated yet."
+        description="The TruSample backend is not connected. Projects, files, findings, AI explanations and reports here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too. CSV files are read so you can inspect them, other files are not, and none of your files can be validated yet."
       >
         <div className="space-y-2">
           {switches.map((item) => (
@@ -89,6 +89,11 @@ const switches = [
     control: mockControls.failExplanations,
     label: "Make some AI explanations fail",
     description: "Every other explanation you generate will fail, so you can try the retry.",
+  },
+  {
+    control: mockControls.failReports,
+    label: "Make report generation fail",
+    description: "Reports you generate will end as failed. Earlier versions stay available.",
   },
 ];
 

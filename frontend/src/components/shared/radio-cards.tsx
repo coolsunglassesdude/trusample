@@ -16,6 +16,8 @@ interface RadioCardsProps<T extends string> {
   options: RadioCardOption<T>[];
   value: T;
   onChange: (value: T) => void;
+  /** One option per line, for narrow places such as dialogs. */
+  stacked?: boolean;
 }
 
 /** One choice out of three, each with a short explanation. */
@@ -24,10 +26,11 @@ export function RadioCards<T extends string>({
   options,
   value,
   onChange,
+  stacked = false,
 }: RadioCardsProps<T>) {
   const name = useId();
   return (
-    <fieldset className="grid gap-3 sm:grid-cols-3">
+    <fieldset className={cn("grid gap-3", !stacked && "sm:grid-cols-3")}>
       <legend className="sr-only">{legend}</legend>
       {options.map(({ value: option, label, description, icon: Icon, disabled }) => {
         const selected = option === value;
