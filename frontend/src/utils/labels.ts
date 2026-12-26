@@ -1,0 +1,46 @@
+import type { ActivityType, ProjectBrainStatus, ProjectStatus, RunStatus, Severity } from "@/types";
+
+export type Tone = "green" | "amber" | "red" | "blue" | "neutral";
+
+interface Label {
+  label: string;
+  tone: Tone;
+}
+
+export const projectStatusLabels: Record<ProjectStatus, Label> = {
+  active: { label: "Active", tone: "green" },
+  paused: { label: "Paused", tone: "amber" },
+  completed: { label: "Completed", tone: "neutral" },
+};
+
+export const runStatusLabels: Record<RunStatus, Label> = {
+  queued: { label: "Queued", tone: "neutral" },
+  running: { label: "Running", tone: "blue" },
+  completed: { label: "Completed", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+};
+
+export const brainStatusLabels: Record<ProjectBrainStatus, Label> = {
+  empty: { label: "No documents", tone: "neutral" },
+  processing: { label: "Processing", tone: "blue" },
+  needs_review: { label: "Needs review", tone: "amber" },
+  ready: { label: "Ready", tone: "green" },
+};
+
+export const severityLabels: Record<Severity, Label & { plural: string }> = {
+  error: { label: "Error", plural: "Errors", tone: "red" },
+  warning: { label: "Warning", plural: "Warnings", tone: "amber" },
+  information: { label: "Information", plural: "Information", tone: "blue" },
+  needs_review: { label: "Needs review", plural: "Needs review", tone: "neutral" },
+};
+
+export const activityLabels: Record<ActivityType, string> = {
+  project_created: "Project created",
+  project_updated: "Project updated",
+  experiment_added: "Experiment added",
+  document_uploaded: "Document uploaded",
+  dataset_registered: "Dataset registered",
+  validation_completed: "Validation completed",
+  validation_failed: "Validation failed",
+  report_generated: "Report generated",
+};
