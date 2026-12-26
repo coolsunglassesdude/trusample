@@ -16,6 +16,16 @@ export function SeverityIcon({ severity }: { severity: Severity }) {
   return <Icon aria-hidden className={cn("size-4 shrink-0", className)} />;
 }
 
+/** A finding's severity in words, exactly as Python recorded it. */
+export function SeverityBadge({ severity }: { severity: Severity }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
+      <SeverityIcon severity={severity} />
+      {severityLabels[severity].label}
+    </span>
+  );
+}
+
 /** Compact per-severity counts for tables and lists. */
 export function FindingCountList({ counts }: { counts: FindingCounts }) {
   return (

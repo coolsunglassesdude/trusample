@@ -10,6 +10,11 @@ export function runDeadline(run: RunRecord): number {
   return Date.parse(run.startedAt) + run.checks.length * CHECK_MS;
 }
 
+/** Findings have no ID of their own, so their place in the run gives them one. */
+export function findingId(run: Pick<RunRecord, "id">, index: number): string {
+  return `${run.id}-F${String(index + 1).padStart(2, "0")}`;
+}
+
 export function countFindings(findings: FindingRecord[]): FindingCounts {
   const counts = { error: 0, warning: 0, information: 0, needs_review: 0 };
   for (const { severity } of findings) counts[severity] += 1;

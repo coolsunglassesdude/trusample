@@ -9,6 +9,7 @@ import {
   Pencil,
   FileX,
   ShieldCheck,
+  Sparkles,
   Stamp,
 } from "lucide-react";
 import Link from "next/link";
@@ -28,6 +29,7 @@ const icons: Record<ActivityType, LucideIcon> = {
   dataset_registered: Database,
   validation_completed: ShieldCheck,
   validation_failed: CircleAlert,
+  explanations_requested: Sparkles,
   report_generated: FileText,
 };
 

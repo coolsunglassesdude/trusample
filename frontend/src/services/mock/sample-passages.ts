@@ -78,6 +78,7 @@ export function retrievePassages(
         documentId: item.id,
         filename: item.filename,
         documentVersion: item.version,
+        category: item.category,
         matchedTerms: passage.matchedTerms.filter(describesColumn),
       })),
     )

@@ -59,8 +59,8 @@ export const projectNav: ProjectNavItem[] = [
   { screen: "uploads", label: "Data Upload", icon: Upload, segment: "uploads", built: true },
   { screen: "datasets", label: "Dataset Overview", icon: Table2, segment: "datasets", built: true },
   { screen: "validation", label: "Validation", icon: ShieldCheck, segment: "validation", built: true },
-  { screen: "results", label: "Validation Results", icon: ListChecks, segment: "results", built: false },
-  { screen: "explanations", label: "AI Explanations", icon: Sparkles, segment: "explanations", built: false },
+  { screen: "results", label: "Validation Results", icon: ListChecks, segment: "results", built: true },
+  { screen: "explanations", label: "AI Explanations", icon: Sparkles, segment: "explanations", built: true },
   { screen: "reports", label: "Reports & History", icon: FileText, segment: "reports", built: false },
 ];
 
@@ -87,6 +87,17 @@ export function validationHref(projectId: string, datasetId: string, version?: n
   const query = new URLSearchParams({ dataset: datasetId });
   if (version) query.set("version", String(version));
   return `${href}?${query}`;
+}
+
+/** Validation Results or AI Explanations for one run, opened at a finding when one is given. */
+export function runHref(
+  projectId: string,
+  screen: "results" | "explanations",
+  runId: string,
+  findingId?: string,
+) {
+  const href = projectScreenHref(projectId, screen, encodeURIComponent(runId));
+  return href && findingId ? `${href}?finding=${encodeURIComponent(findingId)}` : href;
 }
 
 export function documentHref(projectId: string, documentId: string) {

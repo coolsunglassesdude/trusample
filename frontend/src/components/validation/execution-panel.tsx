@@ -7,7 +7,7 @@ import { Card } from "@/components/shared/card";
 import { ProgressBar } from "@/components/shared/progress-bar";
 import { SeverityIcon } from "@/components/shared/severity";
 import { InlineError } from "@/components/shared/states";
-import { projectScreenHref } from "@/navigation/routes";
+import { runHref } from "@/navigation/routes";
 import {
   type CheckResult,
   type CheckStatus,
@@ -32,12 +32,13 @@ export function ExecutionPanel({
   onClose,
 }: {
   run: ValidationRunDetails;
-  onClose: () => void;
+  /** Leave out where the panel cannot be dismissed. */
+  onClose?: () => void;
 }) {
   const status = runStatusLabels[run.status];
   const active = run.status === "queued" || run.status === "running";
   const completed = run.checks.filter((check) => check.status === "completed");
-  const results = projectScreenHref(run.projectId, "results", run.id);
+  const results = runHref(run.projectId, "results", run.id);
 
   return (
     <Card className="p-5">
@@ -54,7 +55,7 @@ export function ExecutionPanel({
             . Started {formatDateTime(run.startedAt)}.
           </p>
         </div>
-        {!active && (
+        {!active && onClose && (
           <IconButton label="Close run summary" onClick={onClose} className="-mt-1.5 -mr-2">
             <X aria-hidden className="size-5" />
           </IconButton>

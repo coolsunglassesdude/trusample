@@ -2,14 +2,24 @@ import Link from "next/link";
 import { StatusBadge } from "@/components/shared/badge";
 import { type Column, DataTable } from "@/components/shared/data-table";
 import { FindingCountList } from "@/components/shared/severity";
-import { projectScreenHref } from "@/navigation/routes";
+import { runHref } from "@/navigation/routes";
 import type { ValidationRunSummary } from "@/types";
 import { formatRelative } from "@/utils/format";
 import { runStatusLabels } from "@/utils/labels";
 
-function RunTitle({ run, showProject }: { run: ValidationRunSummary; showProject: boolean }) {
+type RunScreen = "results" | "explanations";
+
+function RunTitle({
+  run,
+  showProject,
+  screen,
+}: {
+  run: ValidationRunSummary;
+  showProject: boolean;
+  screen: RunScreen;
+}) {
   const title = `${run.dataset.name} v${run.dataset.version}`;
-  const href = projectScreenHref(run.projectId, "results", run.id);
+  const href = runHref(run.projectId, screen, run.id);
   return (
     <div className="min-w-40">
       {href ? (
@@ -31,18 +41,21 @@ interface RunTableProps {
   /** Describes the table for screen readers. */
   caption?: string;
   showProject?: boolean;
+  /** Where a run opens. */
+  screen?: RunScreen;
 }
 
 export function RunTable({
   runs,
   caption = "Recent validation runs",
   showProject = false,
+  screen = "results",
 }: RunTableProps) {
   const columns: Column<ValidationRunSummary>[] = [
     {
       id: "run",
       header: "Dataset and run",
-      cell: (run) => <RunTitle run={run} showProject={showProject} />,
+      cell: (run) => <RunTitle run={run} showProject={showProject} screen={screen} />,
     },
     {
       id: "findings",

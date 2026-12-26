@@ -1,6 +1,7 @@
 import type {
   ActivityEvent,
   ActivityType,
+  AffectedRows,
   DataRow,
   DatasetOverview,
   DatasetVersionRef,
@@ -11,6 +12,7 @@ import type {
   Experiment,
   ExperimentInput,
   ExperimentSummary,
+  FeedbackInput,
   Project,
   ProjectBrainSummary,
   ProjectInput,
@@ -20,6 +22,9 @@ import type {
   RequirementDecision,
   RequirementInput,
   ResearchDocument,
+  ReviewStatus,
+  RunExplanations,
+  RunResults,
   ValidationCheck,
   ValidationRunDetails,
   ValidationRunSummary,
@@ -37,6 +42,7 @@ export interface Services {
   documents: DocumentService;
   datasets: DatasetService;
   validation: ValidationService;
+  explanations: ExplanationService;
   activity: ActivityService;
 }
 
@@ -167,6 +173,23 @@ export interface ValidationService {
   getRun(runId: string): Promise<ValidationRunDetails>;
   /** Newest first, including runs still in progress. */
   listRuns(projectId: string): Promise<ValidationRunSummary[]>;
+  getResults(runId: string): Promise<RunResults>;
+  /** The working copy rows a finding refers to, unchanged. */
+  getAffectedRows(findingId: string): Promise<AffectedRows>;
+  /** Records the researcher's status. The finding itself must stay as Python wrote it. */
+  setReviewStatus(findingId: string, status: ReviewStatus): Promise<RunResults>;
+}
+
+export interface ExplanationService {
+  /** Only reads. Opening a run must never ask Claude for anything. */
+  get(runId: string): Promise<RunExplanations>;
+  /**
+   * Asks Claude to explain these findings and returns while it is still working. Call it only
+   * when the researcher asks. Findings that already have an explanation get a new version.
+   */
+  generate(runId: string, findingIds: string[]): Promise<RunExplanations>;
+  /** Attached to one version. Changes neither the explanation nor the finding. */
+  giveFeedback(explanationId: string, input: FeedbackInput): Promise<RunExplanations>;
 }
 
 export interface ActivityQuery {

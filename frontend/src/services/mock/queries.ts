@@ -16,7 +16,7 @@ import type {
 } from "@/types";
 import { ServiceError } from "../errors";
 import type { DocumentRecord, MockDatabase, RunRecord } from "./database";
-import { countFindings, selectCheckResults } from "./progress";
+import { countFindings, findingId, selectCheckResults } from "./progress";
 
 /** SIMULATED BACKEND. Every count is computed from stored records, never typed in. */
 
@@ -86,8 +86,12 @@ export function toMethodologyRef(document: DocumentRecord | undefined): Methodol
   };
 }
 
-/** A newer completed run supersedes older ones, so each dataset counts once. */
-function countOpenFindings(runs: RunRecord[]): number {
+/**
+ * Problems the researcher has not reviews yet. A newer completed run supersedes older ones, so
+ * each dataset counts once.
+ */
+function countOpenFindings(db: MockDatabase, runs: RunRecord[]): number {
+  const reviews = new Map(db.reviews.map((item) => [item.findingId, item.status]));
   const latest = new Map<string, RunRecord>();
   for (const run of runs) {
     if (run.status !== "completed") continue;
@@ -95,7 +99,13 @@ function countOpenFindings(runs: RunRecord[]): number {
     if (!current || run.startedAt > current.startedAt) latest.set(run.datasetId, run);
   }
   return [...latest.values()].reduce(
-    (total, run) => total + run.findings.length - run.reviewedFindings,
+    (total, run) =>
+      total +
+      run.findings.filter(({ severity }, index) => {
+        if (severity === "information") return false;
+        const status = reviews.get(findingId(run, index));
+        return status !== "reviewed" && status !== "not_applicable";
+      }).length,
     0,
   );
 }
@@ -107,7 +117,7 @@ export function selectStatistics(db: MockDatabase, projectId?: string): ProjectS
     experiments: db.experiments.filter(inScope).length,
     datasets: db.datasets.filter(inScope).length,
     validationRuns: runs.length,
-    openFindings: countOpenFindings(runs),
+    openFindings: countOpenFindings(db, runs),
   };
 }
 

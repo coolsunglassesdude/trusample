@@ -179,7 +179,7 @@ function filmEfficiency(version: number): Table {
     rows.push([...rows[299]]);
   } else {
     for (const index of [73, 402]) rows[index][3] = null;
-    rows[350][3] = "9.10";
+    rows[350][3] = "4.10";
   }
   return { columns: ["film_id", "relative_humidity_pct", "hour", "efficiency_pct"], rows };
 }

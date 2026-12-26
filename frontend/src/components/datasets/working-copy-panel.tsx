@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DataGrid } from "@/components/shared/data-grid";
 import { DetailPanel } from "@/components/shared/dialog";
 import { Pagination } from "@/components/shared/pagination";
 import { ErrorState, LoadingRegion, Skeleton, StaleNotice } from "@/components/shared/states";
@@ -8,7 +9,6 @@ import { useResource } from "@/hooks/use-resource";
 import { services } from "@/services";
 import type { DatasetInspection, DatasetVersionSummary } from "@/types";
 import { pluralize } from "@/utils/format";
-import { DataGrid } from "./data-grid";
 
 const PAGE_SIZE = 20;
 

@@ -1,4 +1,4 @@
-import type { MethodologyRef } from "./document";
+import type { DocumentCategory, MethodologyRef } from "./document";
 
 export type DatasetFormat = "csv" | "xlsx";
 
@@ -91,6 +91,7 @@ export interface ResearchPassage {
   documentId: string;
   filename: string;
   documentVersion: number;
+  category: DocumentCategory;
   /** Page or section. */
   source: string;
   text: string;

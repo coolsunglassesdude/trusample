@@ -19,7 +19,7 @@ Open http://localhost:3000.
 
 ## Sample data
 
-The backend is not connected yet. All projects, files and findings are invented sample data kept in
+The backend is not connected yet. All projects, files, findings and AI explanations are invented sample data kept in
 your browser. Use **Sample data** in the top bar to restore the samples, clear everything to see the
 first-time experience, or make requests fail to check error states.
 

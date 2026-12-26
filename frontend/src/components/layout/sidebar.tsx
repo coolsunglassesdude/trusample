@@ -12,6 +12,7 @@ import {
   projectScreenHref,
   type ProjectScreen,
   routes,
+  runHref,
   validationHref,
 } from "@/navigation/routes";
 import { cn } from "@/utils/cn";
@@ -72,21 +73,28 @@ function GlobalNavigation({ collapsed, onNavigate }: SidebarProps) {
 }
 
 /**
- * Moving between Dataset Overview and Validation keeps the dataset version being worked on.
+ * Moving between Dataset Overview and Validation keeps the dataset version being worked on, and
+ * moving between Validation, its results and the explanations keeps the run.
  * The link for the current screen stays plain, so it leads back to the screen's start.
  */
 function useScreenHref(projectId: string) {
   const pathname = usePathname();
   const params = useSearchParams();
-  const [, , , segment, openDataset] = pathname.split("/");
+  const [, , , segment, record] = pathname.split("/");
   const version = params.get("version") ?? undefined;
   return (screen: ProjectScreen): string | null => {
-    if (screen === "validation" && segment === "datasets" && openDataset) {
-      return validationHref(projectId, decodeURIComponent(openDataset), version);
+    if (screen === "validation" && segment === "datasets" && record) {
+      return validationHref(projectId, decodeURIComponent(record), version);
     }
     const chosen = params.get("dataset");
     if (screen === "datasets" && segment === "validation" && chosen) {
       return datasetHref(projectId, chosen, version);
+    }
+    if ((screen === "results" || screen === "explanations") && segment !== screen) {
+      const openRun = segment === "validation" ? params.get("run") : record;
+      if (openRun && segment !== "datasets") {
+        return runHref(projectId, screen, decodeURIComponent(openRun));
+      }
     }
     return projectScreenHref(projectId, screen);
   };

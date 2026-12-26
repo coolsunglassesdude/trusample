@@ -1,4 +1,5 @@
 import type { ColumnProfile, ColumnType, DataRow, DatasetInspection } from "@/types";
+import { toCsvText } from "@/utils/csv";
 import { detectUnit } from "./column-names";
 
 /** SIMULATED BACKEND. Reads and describes tables. It never changes, fills in or drops a value. */
@@ -73,10 +74,7 @@ export function parseCsv(source: string): Table | null {
 }
 
 export function toCsv({ columns, rows }: Table): string {
-  const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
-  return [columns, ...rows]
-    .map((row) => row.map((cell) => quote(cell ?? "")).join(","))
-    .join("\n");
+  return toCsvText([columns, ...rows]);
 }
 
 function isMissing(value: string | null): value is null {

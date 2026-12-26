@@ -53,9 +53,13 @@ export function SampleDataButton() {
         open={open && !pending}
         onClose={() => setOpen(false)}
         title="You are viewing sample data"
-        description="The TruSample backend is not connected. Projects, files and findings here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too. CSV files are read so you can inspect them, other files are not, and none of your files can be validated yet."
+        description="The TruSample backend is not connected. Projects, files, findings and AI explanations here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too. CSV files are read so you can inspect them, other files are not, and none of your files can be validated yet."
       >
-        <FailRequestsToggle />
+        <div className="space-y-2">
+          {switches.map((item) => (
+            <FailureSwitch key={item.label} {...item} />
+          ))}
+        </div>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button onClick={() => setPending("restore")}>Restore sample data</Button>
           <Button onClick={() => setPending("clear")}>Clear all data</Button>
@@ -75,25 +79,36 @@ export function SampleDataButton() {
   );
 }
 
+const switches = [
+  {
+    control: mockControls.failRequests,
+    label: "Make requests fail",
+    description: "Use this to check error messages and retry. It affects the next request.",
+  },
+  {
+    control: mockControls.failExplanations,
+    label: "Make some AI explanations fail",
+    description: "Every other explanation you generate will fail, so you can try the retry.",
+  },
+];
+
 /** Rendered only while the dialog is open, so it reads storage in the browser. */
-function FailRequestsToggle() {
-  const [fail, setFail] = useState(() => mockControls.getFailRequests());
+function FailureSwitch({ control, label, description }: (typeof switches)[number]) {
+  const [on, setOn] = useState(control.get);
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3">
       <input
         type="checkbox"
-        checked={fail}
+        checked={on}
         onChange={(event) => {
-          mockControls.setFailRequests(event.target.checked);
-          setFail(event.target.checked);
+          control.set(event.target.checked);
+          setOn(event.target.checked);
         }}
         className="mt-0.5 size-4 accent-brand"
       />
       <span>
-        <span className="block font-semibold">Make requests fail</span>
-        <span className="block text-muted">
-          Use this to check error messages and retry. It affects the next request.
-        </span>
+        <span className="block font-semibold">{label}</span>
+        <span className="block text-muted">{description}</span>
       </span>
     </label>
   );

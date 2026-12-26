@@ -1,5 +1,6 @@
 import { Card } from "@/components/shared/card";
 import type { DataRow } from "@/types";
+import { cn } from "@/utils/cn";
 
 interface DataGridProps {
   /** Describes the table for screen readers. */
@@ -8,10 +9,22 @@ interface DataGridProps {
   rows: DataRow[];
   /** Number shown beside the first row, counted from 1. */
   firstRow?: number;
+  /** Numbers for rows that do not follow each other. Replaces `firstRow`. */
+  rowNumbers?: number[];
+  /** Name of the column to mark. */
+  highlight?: string | null;
 }
 
 /** Read-only cells, shown exactly as they are in the file. */
-export function DataGrid({ caption, columns, rows, firstRow = 1 }: DataGridProps) {
+export function DataGrid({
+  caption,
+  columns,
+  rows,
+  firstRow = 1,
+  rowNumbers,
+  highlight,
+}: DataGridProps) {
+  const numberOf = (index: number) => rowNumbers?.[index] ?? firstRow + index;
   return (
     <Card className="overflow-hidden">
       {/* Focusable so that keyboard users can scroll wide tables. */}
@@ -24,7 +37,14 @@ export function DataGrid({ caption, columns, rows, firstRow = 1 }: DataGridProps
                 Row
               </th>
               {columns.map((column) => (
-                <th key={column} scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                <th
+                  key={column}
+                  scope="col"
+                  className={cn(
+                    "px-3 py-2.5 font-semibold whitespace-nowrap",
+                    column === highlight && "bg-brand-soft text-brand",
+                  )}
+                >
                   {column}
                 </th>
               ))}
@@ -32,12 +52,18 @@ export function DataGrid({ caption, columns, rows, firstRow = 1 }: DataGridProps
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((row, index) => (
-              <tr key={firstRow + index}>
+              <tr key={numberOf(index)}>
                 <th scope="row" className="py-1.5 pr-3 pl-4 text-right text-xs font-normal text-muted">
-                  {firstRow + index}
+                  {numberOf(index)}
                 </th>
                 {row.map((value, cell) => (
-                  <td key={columns[cell]} className="px-3 py-1.5 whitespace-nowrap">
+                  <td
+                    key={columns[cell]}
+                    className={cn(
+                      "px-3 py-1.5 whitespace-nowrap",
+                      columns[cell] === highlight && "bg-brand-tint font-semibold",
+                    )}
+                  >
                     {value ?? (
                       <span className="rounded bg-warning-soft px-1.5 py-0.5 text-xs font-semibold text-warning">
                         Missing

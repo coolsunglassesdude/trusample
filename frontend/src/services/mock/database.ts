@@ -3,11 +3,13 @@ import type {
   Dataset,
   DatasetVersion,
   Experiment,
+  Explanation,
   MethodologyRequirement,
   PreparationKind,
   Project,
   ResearchDocument,
   ResearchSet,
+  ReviewStatus,
   RunStatus,
   ValidationCheck,
   ValidationRunDetails,
@@ -33,10 +35,23 @@ export interface RunRecord {
   startedAt: string;
   completedAt: string | null;
   failureReason: string | null;
-  /** Kept back until the run completes. */
+  /** Kept back until the run completes, and never changed afterwards. */
   findings: FindingRecord[];
-  /** How many findings the researcher has already dealt with. */
-  reviewedFindings: number;
+}
+
+/** Kept apart from the finding, so a review can never alter it. */
+export interface ReviewRecord {
+  findingId: string;
+  status: ReviewStatus;
+}
+
+export type ExplanationRecord = Explanation & { runId: string };
+
+/** The latest failed request for a finding. Cleared when it is tried again. */
+export interface ExplanationFailure {
+  findingId: string;
+  reason: string;
+  failedAt: string;
 }
 
 /** A researcher's decision about one column. Null means deliberately not mapped. */
@@ -80,12 +95,15 @@ export interface MockDatabase {
   preparationLog: PreparationRecord[];
   researchSets: ResearchSetRecord[];
   runs: RunRecord[];
+  reviews: ReviewRecord[];
+  explanations: ExplanationRecord[];
+  explanationFailures: ExplanationFailure[];
   activity: Omit<ActivityEvent, "projectName">[];
 }
 
 /** Bump the suffix whenever the record shapes or sample data change. */
 const KEY_PREFIX = "trusample.mock.v";
-const STORAGE_KEY = `${KEY_PREFIX}5`;
+const STORAGE_KEY = `${KEY_PREFIX}6`;
 
 let cache: MockDatabase | null = null;
 
@@ -129,6 +147,9 @@ export function createEmptyDatabase(): MockDatabase {
     preparationLog: [],
     researchSets: [],
     runs: [],
+    reviews: [],
+    explanations: [],
+    explanationFailures: [],
     activity: [],
   };
 }

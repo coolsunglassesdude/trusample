@@ -3,10 +3,11 @@
 import { BookOpenText } from "lucide-react";
 import { Button } from "@/components/shared/button";
 import { DetailPanel } from "@/components/shared/dialog";
+import { Passage } from "@/components/shared/passage";
 import { EmptyState, InlineError } from "@/components/shared/states";
 import { useSubmission } from "@/hooks/use-submission";
 import { services } from "@/services";
-import type { DatasetOverview, ResearchPassage } from "@/types";
+import type { DatasetOverview } from "@/types";
 import { formatDateTime, pluralize } from "@/utils/format";
 
 interface ResearchSetPanelProps {
@@ -79,26 +80,11 @@ export function ResearchSetPanel({ open, onClose, overview, onChange }: Research
         {researchSet && researchSet.passages.length > 0 && (
           <ul className="divide-y divide-line">
             {researchSet.passages.map((passage) => (
-              <Passage key={passage.id} passage={passage} />
+              <Passage key={passage.id} projectId={overview.projectId} passage={passage} />
             ))}
           </ul>
         )}
       </div>
     </DetailPanel>
-  );
-}
-
-function Passage({ passage }: { passage: ResearchPassage }) {
-  return (
-    <li className="py-4 first:pt-0">
-      <blockquote className="border-l-2 border-brand-accent pl-3">{passage.text}</blockquote>
-      <p className="mt-2 font-semibold break-words">
-        {passage.filename} v{passage.documentVersion}, {passage.source}
-      </p>
-      <p className="mt-0.5 text-[13px] text-muted">
-        Relevance {Math.round(passage.relevance * 100)}%, matched on{" "}
-        {passage.matchedTerms.join(", ")}
-      </p>
-    </li>
   );
 }

@@ -7,19 +7,25 @@ const LATENCY_MS = 350;
 const TRANSFER_STEPS = 10;
 const TRANSFER_STEP_MS = 110;
 const FAIL_KEY = "trusample.mock.failRequests";
+const FAIL_EXPLANATIONS_KEY = "trusample.mock.failExplanations";
 
-export function getFailRequests(): boolean {
-  return window.localStorage.getItem(FAIL_KEY) === "1";
+function createSwitch(key: string) {
+  return {
+    get: () => window.localStorage.getItem(key) === "1",
+    set: (on: boolean) => {
+      if (on) window.localStorage.setItem(key, "1");
+      else window.localStorage.removeItem(key);
+    },
+  };
 }
 
-export function setFailRequests(fail: boolean): void {
-  if (fail) window.localStorage.setItem(FAIL_KEY, "1");
-  else window.localStorage.removeItem(FAIL_KEY);
-}
+export const failRequests = createSwitch(FAIL_KEY);
+/** Makes every other explanation fail, to show partial results and retry. */
+export const failExplanations = createSwitch(FAIL_EXPLANATIONS_KEY);
 
 export async function simulateRequest<T>(work: () => T): Promise<T> {
   await delay(LATENCY_MS);
-  if (getFailRequests()) {
+  if (failRequests.get()) {
     throw new ServiceError("unavailable", "The service did not respond. Try again.");
   }
   return work();
@@ -29,7 +35,7 @@ export async function simulateRequest<T>(work: () => T): Promise<T> {
 export async function simulateTransfer(onProgress: ProgressListener): Promise<void> {
   for (let step = 1; step <= TRANSFER_STEPS; step += 1) {
     await delay(TRANSFER_STEP_MS);
-    if (getFailRequests() && step > TRANSFER_STEPS / 3) {
+    if (failRequests.get() && step > TRANSFER_STEPS / 3) {
       throw new ServiceError("unavailable", "The upload was interrupted. Try again.");
     }
     onProgress(step / TRANSFER_STEPS);

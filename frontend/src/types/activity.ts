@@ -8,6 +8,7 @@ export const ACTIVITY_TYPES = [
   "dataset_registered",
   "validation_completed",
   "validation_failed",
+  "explanations_requested",
   "report_generated",
 ] as const;
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];

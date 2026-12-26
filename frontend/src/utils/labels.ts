@@ -5,6 +5,8 @@ import type {
   DatasetStatus,
   DocumentCategory,
   DocumentStatus,
+  ExplanationStatus,
+  FeedbackRating,
   GeneralCheck,
   MappingStatus,
   PreparationKind,
@@ -12,6 +14,7 @@ import type {
   ProjectStatus,
   ReadinessStep,
   RequirementKind,
+  ReviewStatus,
   RunStatus,
   Severity,
   ValidationCheck,
@@ -142,6 +145,26 @@ export const severityLabels: Record<Severity, Label & { plural: string }> = {
   needs_review: { label: "Needs review", plural: "Needs review", tone: "neutral" },
 };
 
+export const reviewStatusLabels: Record<ReviewStatus, Label> = {
+  not_reviewed: { label: "Not reviewed", tone: "neutral" },
+  reviewed: { label: "Reviewed", tone: "green" },
+  action_required: { label: "Action required", tone: "amber" },
+  not_applicable: { label: "Not applicable", tone: "neutral" },
+};
+
+export const explanationStatusLabels: Record<ExplanationStatus, Label> = {
+  not_generated: { label: "Not generated", tone: "neutral" },
+  generating: { label: "Generating", tone: "blue" },
+  completed: { label: "Generated", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+};
+
+export const feedbackLabels: Record<FeedbackRating, string> = {
+  helpful: "Helpful",
+  insufficient: "Insufficient explanation",
+  investigate: "Needs further investigation",
+};
+
 export const activityLabels: Record<ActivityType, string> = {
   project_created: "Project created",
   project_updated: "Project updated",
@@ -152,5 +175,6 @@ export const activityLabels: Record<ActivityType, string> = {
   dataset_registered: "Dataset registered",
   validation_completed: "Validation completed",
   validation_failed: "Validation failed",
+  explanations_requested: "AI explanations requested",
   report_generated: "Report generated",
 };

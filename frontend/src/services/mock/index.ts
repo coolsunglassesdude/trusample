@@ -3,8 +3,9 @@ import type { Services } from "../contracts";
 import { createEmptyDatabase, readDatabase, writeDatabase } from "./database";
 import { mockDatasets } from "./datasets";
 import { mockDocuments } from "./documents";
+import { mockExplanations } from "./explanations";
 import { clearFiles } from "./file-store";
-import { getFailRequests, setFailRequests, simulateRequest } from "./network";
+import { failExplanations, failRequests, simulateRequest } from "./network";
 import {
   requireProject,
   selectActivity,
@@ -129,6 +130,7 @@ export const mockServices: Services = {
   documents: mockDocuments,
   datasets: mockDatasets,
   validation: mockValidation,
+  explanations: mockExplanations,
 
   activity: {
     list: ({ projectId, type, page, pageSize }) =>
@@ -152,6 +154,6 @@ export const mockControls = {
     await clearFiles();
     writeDatabase(createEmptyDatabase());
   },
-  getFailRequests,
-  setFailRequests,
+  failRequests,
+  failExplanations,
 };

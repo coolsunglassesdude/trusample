@@ -11,7 +11,7 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 4. Delete `src/services/mock/` and `src/components/demo/`, and remove `SampleDataButton` from
    `src/components/layout/app-shell.tsx`.
 
-## Capabilities needed so far (Screens 1 to 6)
+## Capabilities needed so far (Screens 1 to 8)
 
 | Capability | Contract | Notes |
 | --- | --- | --- |
@@ -36,9 +36,18 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 | Validation settings | `validation.getSetup` | Applicable methodology, covered requirements, and why an engine cannot run |
 | Start a run | `validation.start` | Save the run before returning; record versions, checks and mappings |
 | Follow and list runs | `validation.getRun`, `validation.listRuns` | Status and finding counts per check while running |
+| Read findings | `validation.getResults` | Severity, evidence, rule, affected rows and the verified requirement |
+| Show affected rows | `validation.getAffectedRows` | Row numbers and unchanged values from the working copy |
+| Record a review status | `validation.setReviewStatus` | Stored apart from the finding, which must never change |
+| Read explanations | `explanations.get` | Read-only. Must never start a request to Claude |
+| Generate, retry or regenerate | `explanations.generate` | Only on the researcher's click; every success is a new version |
+| Give feedback | `explanations.giveFeedback` | Attached to one explanation version |
 
-While a document or dataset is processing, or a validation run is active, the frontend reloads it
-every 1.5 seconds.
+While a document or dataset is processing, a validation run is active or explanations are being
+generated, the frontend reloads them every 1.5 seconds.
+
+Findings are exported as CSV and explanations as Markdown. Both files are built in the browser from
+loaded data. An explanation must name the model that wrote it in `generatedBy`.
 
 `fetch` cannot report upload progress in every browser. An adapter that needs a real progress bar can
 use `XMLHttpRequest` for the two upload calls.
@@ -50,6 +59,8 @@ use `XMLHttpRequest` for the two upload calls.
 - It never checks data. Runs on the sample datasets replay findings written for those tables in
   `src/services/mock/sample-findings.ts`. Runs on uploaded files, or against methodology without
   sample results, are refused with a reason instead of reporting no findings.
+- It never contacts Claude. Explanations are prewritten text chosen by the kind of check, in
+  `src/services/mock/sample-explanations.ts`, and each one is labelled as sample text.
 - It never invents requirements for an uploaded document or passages for an uploaded paper.
 - Google Drive and OneDrive are not simulated.
 
@@ -62,7 +73,7 @@ The blueprint leaves these open. Each has a working assumption in the frontend.
 | Which project statuses exist? | Active, Paused, Completed |
 | Which research categories exist? | Fixed list in `src/types/project.ts` |
 | How is an experiment created? | "Add Experiment" on the project workspace |
-| What counts as an open finding or an issue requiring review? | Unresolved findings in the latest completed run of each dataset |
+| What counts as an open finding or an issue requiring review? | Errors, warnings and needs-review findings in the latest completed run of each dataset, unless marked Reviewed or Not applicable |
 | When does Project Brain need review? | Any document failed processing or has unverified requirements |
 | Is sign-in part of the MVP? | No. The app opens on the Dashboard |
 | Which document formats are accepted? | Methodology: PDF, DOCX, TXT. Research context: also CSV, XLSX |
@@ -80,3 +91,7 @@ The blueprint leaves these open. Each has a working assumption in the frontend.
 | Which values count as missing? | Blank cells, NA, N/A, NaN and null. They are shown as written |
 | Which preparation steps are required? | Only creating the working copy. Nothing is standardised or converted yet |
 | Can one dataset version have two runs at once? | No |
+| Which findings are sent to Claude? | All findings without an explanation, or one chosen finding |
+| When does an explanation have insufficient evidence? | When no Research Set passage relates to the finding |
+| Which feedback counts as needing further investigation? | The newest feedback for the finding, on any version |
+| Can feedback be changed? | Yes. It replaces the earlier feedback on that version |

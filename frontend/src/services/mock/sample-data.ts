@@ -5,6 +5,7 @@ import type {
   RequirementDecision,
   RequirementKind,
   ResearchDocument,
+  ReviewStatus,
   RunStatus,
 } from "@/types";
 import { GENERAL_CHECKS, REQUIREMENT_KINDS } from "@/types";
@@ -14,8 +15,10 @@ import type {
   PreparationRecord,
   RequirementRecord,
   ResearchSetRecord,
+  ReviewRecord,
   RunRecord,
 } from "./database";
+import { findingId } from "./progress";
 import { getSampleResult } from "./sample-findings";
 import { retrievePassages } from "./sample-passages";
 import { createSampleTable } from "./sample-tables";
@@ -300,12 +303,13 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     log("Prepared the Research Set");
   }
 
+  const reviews: ReviewRecord[] = [];
   const run = (
     id: string,
     datasetId: string,
     datasetVersion: number,
     days: number,
-    reviewedFindings: number,
+    statuses: ReviewStatus[],
     failureReason: string | null = null,
   ): RunRecord => {
     const dataset = datasets.find((item) => item.id === datasetId)!;
@@ -315,6 +319,9 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     );
     const status: RunStatus = failureReason ? "failed" : "completed";
     const startedAt = daysAgo(days);
+    statuses.forEach((review, index) =>
+      reviews.push({ findingId: findingId({ id }, index), status: review }),
+    );
     return {
       id,
       projectId: dataset.projectId,
@@ -330,19 +337,19 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
       completedAt: new Date(Date.parse(startedAt) + 9000).toISOString(),
       failureReason,
       findings: failureReason ? [] : result.findings,
-      reviewedFindings,
     };
   };
 
+  const reviewed = (count: number) => Array<ReviewStatus>(count).fill("reviewed");
   const runs = [
-    run("VR-0001", "ds-perovskite-log", 1, 149, 5),
-    run("VR-0002", "ds-perovskite-log", 2, 59, 4),
-    run("VR-0003", "ds-perovskite-encapsulation", 1, 39, 2),
-    run("VR-0004", "ds-estuary-water", 1, 19, 1),
-    run("VR-0005", "ds-wheat-yield", 1, 11.8, 3),
-    run("VR-0006", "ds-zebrafish-track", 1, 5.2, 0, "The validation engine stopped before it finished."),
-    run("VR-0007", "ds-zebrafish-track", 1, 5.1, 2),
-    run("VR-0008", "ds-wheat-yield", 2, 3.6, 0),
+    run("VR-0001", "ds-perovskite-log", 1, 149, reviewed(6)),
+    run("VR-0002", "ds-perovskite-log", 2, 59, reviewed(4)),
+    run("VR-0003", "ds-perovskite-encapsulation", 1, 39, reviewed(2)),
+    run("VR-0004", "ds-estuary-water", 1, 19, ["reviewed", "action_required"]),
+    run("VR-0005", "ds-wheat-yield", 1, 11.8, reviewed(3)),
+    run("VR-0006", "ds-zebrafish-track", 1, 5.2, [], "The validation engine stopped before it finished."),
+    run("VR-0007", "ds-zebrafish-track", 1, 5.1, ["reviewed", "action_required"]),
+    run("VR-0008", "ds-wheat-yield", 2, 3.6, []),
   ];
 
   // Activity is derived from the records above so the two can never disagree.
@@ -391,6 +398,9 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     preparationLog,
     researchSets,
     runs,
+    reviews,
+    explanations: [],
+    explanationFailures: [],
     activity,
   };
 }

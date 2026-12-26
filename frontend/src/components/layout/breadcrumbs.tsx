@@ -12,7 +12,7 @@ import {
 } from "@/navigation/routes";
 import { useCurrentProject } from "./project-context";
 
-/** The screen itself shows the record's name, so the trail only says what kind it is. */
+/** Datasets have long internal IDs, so the trail names the kind. Runs are known by their ID. */
 const recordLabels: Partial<Record<ProjectScreen, string>> = { datasets: "Dataset" };
 
 interface Crumb {
@@ -39,7 +39,7 @@ function useCrumbs(): Crumb[] {
       label: screen.label,
       href: record ? (projectScreenHref(projectId, screen.screen) ?? undefined) : undefined,
     });
-    if (record) crumbs.push({ label: recordLabels[screen.screen] ?? "Details" });
+    if (record) crumbs.push({ label: recordLabels[screen.screen] ?? decodeURIComponent(record) });
   } else {
     crumbs.push({ label: projectName });
   }

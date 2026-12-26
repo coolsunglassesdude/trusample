@@ -3,11 +3,12 @@ import { pluralize } from "@/utils/format";
 import type { DatasetSelection, ValidationService } from "../contracts";
 import { ServiceError } from "../errors";
 import { type MockDatabase, readDatabase, type RunRecord, writeDatabase } from "./database";
+import { requireFinding, selectResults } from "./findings";
 import { simulateRequest } from "./network";
 import { countUndecided, loadWorkingCopy, requireVersion, selectMethodology } from "./preparation";
 import { isGeneralCheck } from "./progress";
 import { requireProject, selectDatasetVersions, selectRunDetails, selectRuns } from "./queries";
-import { type FindingRecord, getSampleResult } from "./sample-findings";
+import { type FindingRecord, getSampleResult, unmappedVariable } from "./sample-findings";
 
 /**
  * SIMULATED BACKEND. Stands in for the Python validation engine. It checks nothing: it replays
@@ -96,14 +97,7 @@ function replayFindings(
   );
   const absent = variables
     .filter((variable) => !mappedVariables.has(variable))
-    .map(
-      (variable): FindingRecord => ({
-        check: "required_variables",
-        severity: "error",
-        title: `No column is mapped to ${variable}`,
-        column: null,
-      }),
-    );
+    .map(unmappedVariable);
   return [...written, ...absent].filter((finding) => checks.includes(finding.check));
 }
 
@@ -159,7 +153,6 @@ export const mockValidation: ValidationService = {
       completedAt: null,
       failureReason: null,
       findings: replayFindings(prepared, enabled),
-      reviewedFindings: 0,
     };
     return selectRunDetails(writeDatabase({ ...db, runs: [...db.runs, run] }), run.id);
   },
@@ -171,5 +164,31 @@ export const mockValidation: ValidationService = {
       const db = readDatabase();
       requireProject(db, projectId);
       return selectRuns(db, projectId);
+    }),
+
+  getResults: (runId) => simulateRequest(() => selectResults(readDatabase(), runId)),
+
+  async getAffectedRows(id) {
+    const { record, rows } = await simulateRequest(() => {
+      const db = readDatabase();
+      const { run, finding } = requireFinding(db, id);
+      return { record: requireVersion(db, run.datasetId, run.datasetVersion), rows: finding.rows };
+    });
+    const copy = await loadWorkingCopy(record);
+    if (!copy.table) throw new ServiceError("unavailable", copy.error);
+    const { table } = copy;
+    return {
+      columns: table.columns,
+      rows: rows.map((number) => ({ number, values: table.rows[number - 1] })),
+    };
+  },
+
+  setReviewStatus: (id, status) =>
+    simulateRequest(() => {
+      const db = readDatabase();
+      const { run } = requireFinding(db, id);
+      const others = db.reviews.filter((item) => item.findingId !== id);
+      const next = writeDatabase({ ...db, reviews: [...others, { findingId: id, status }] });
+      return selectResults(next, run.id);
     }),
 };
