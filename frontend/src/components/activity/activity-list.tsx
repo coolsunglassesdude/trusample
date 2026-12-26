@@ -7,7 +7,9 @@ import {
   FolderPlus,
   type LucideIcon,
   Pencil,
+  FileX,
   ShieldCheck,
+  Stamp,
 } from "lucide-react";
 import Link from "next/link";
 import { routes } from "@/navigation/routes";
@@ -21,6 +23,8 @@ const icons: Record<ActivityType, LucideIcon> = {
   project_updated: Pencil,
   experiment_added: FlaskConical,
   document_uploaded: FileUp,
+  document_deleted: FileX,
+  methodology_verified: Stamp,
   dataset_registered: Database,
   validation_completed: ShieldCheck,
   validation_failed: CircleAlert,

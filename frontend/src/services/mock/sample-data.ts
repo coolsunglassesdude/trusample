@@ -1,5 +1,14 @@
-import type { ActivityType, FindingCounts, ResearchDocument, RunStatus } from "@/types";
-import type { MockDatabase, RunRecord } from "./database";
+import type {
+  ActivityType,
+  DatasetFormat,
+  DatasetVersion,
+  FindingCounts,
+  RequirementDecision,
+  RequirementKind,
+  ResearchDocument,
+  RunStatus,
+} from "@/types";
+import type { MockDatabase, RequirementRecord, RunRecord } from "./database";
 
 /**
  * SAMPLE DATA. Every project, file, run and count here is invented for demonstration.
@@ -128,8 +137,10 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     filename: string,
     version: number,
     days: number,
+    sizeKb: number,
     status: ResearchDocument["status"],
     verified: boolean | null,
+    failureReason: string | null = null,
   ): ResearchDocument => ({
     id,
     projectId,
@@ -137,47 +148,97 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     category,
     filename,
     version,
+    sizeBytes: sizeKb * 1024,
     uploadedAt: daysAgo(days),
     status,
+    failureReason,
     verified,
   });
 
   const documents = [
-    document("doc-wheat-protocol", "prj-wheat-nitrogen", "exp-wheat-field", "methodology", "field-trial-protocol.pdf", 2, 80, "processed", true),
-    document("doc-wheat-pot-plan", "prj-wheat-nitrogen", "exp-wheat-pot", "methodology", "pot-study-sampling-plan.docx", 1, 0.2, "needs_review", false),
-    document("doc-wheat-review", "prj-wheat-nitrogen", null, "research_context", "nitrogen-uptake-literature-review.pdf", 1, 71, "processed", null),
-    document("doc-wheat-notes", "prj-wheat-nitrogen", null, "research_context", "site-history-notes.docx", 1, 70, "processed", null),
-    document("doc-zebrafish-protocol", "prj-zebrafish-locomotion", "exp-zebrafish-light", "methodology", "locomotion-assay-protocol.pdf", 1, 58, "processed", true),
-    document("doc-zebrafish-dose", "prj-zebrafish-locomotion", "exp-zebrafish-dose", "methodology", "dose-range-design.pdf", 1, 24, "processed", true),
-    document("doc-zebrafish-background", "prj-zebrafish-locomotion", null, "research_context", "larval-behaviour-background.pdf", 1, 23, "processed", null),
-    document("doc-estuary-procedure", "prj-estuary-survey", "exp-estuary-transect", "methodology", "transect-sampling-procedure.pdf", 3, 90, "processed", true),
-    document("doc-perovskite-protocol", "prj-perovskite-stability", "exp-perovskite-humidity", "methodology", "ageing-chamber-protocol.pdf", 1, 204, "processed", true),
-    document("doc-perovskite-design", "prj-perovskite-stability", "exp-perovskite-encapsulation", "methodology", "encapsulation-design.docx", 1, 119, "processed", true),
-    document("doc-perovskite-reference", "prj-perovskite-stability", null, "research_context", "degradation-reference-study.pdf", 1, 118, "processed", null),
+    document("doc-wheat-protocol", "prj-wheat-nitrogen", "exp-wheat-field", "methodology", "field-trial-protocol.pdf", 2, 80, 842, "processed", true),
+    document("doc-wheat-pot-plan", "prj-wheat-nitrogen", "exp-wheat-pot", "methodology", "pot-study-sampling-plan.docx", 1, 0.2, 96, "needs_review", false),
+    document("doc-wheat-review", "prj-wheat-nitrogen", null, "research_context", "nitrogen-uptake-literature-review.pdf", 1, 71, 2310, "processed", null),
+    document("doc-wheat-notes", "prj-wheat-nitrogen", null, "research_context", "site-history-notes.docx", 1, 70, 58, "processed", null),
+    document("doc-zebrafish-protocol", "prj-zebrafish-locomotion", "exp-zebrafish-light", "methodology", "locomotion-assay-protocol.pdf", 1, 58, 615, "processed", true),
+    document("doc-zebrafish-dose", "prj-zebrafish-locomotion", "exp-zebrafish-dose", "methodology", "dose-range-design.pdf", 1, 24, 274, "processed", true),
+    document("doc-zebrafish-background", "prj-zebrafish-locomotion", null, "research_context", "larval-behaviour-background.pdf", 1, 23, 1890, "processed", null),
+    document("doc-estuary-procedure", "prj-estuary-survey", "exp-estuary-transect", "methodology", "transect-sampling-procedure.pdf", 3, 90, 1130, "processed", true),
+    document("doc-estuary-probe", "prj-estuary-survey", null, "methodology", "turbidity-probe-specification.pdf", 1, 88, 5210, "failed", false, "No readable text was found. The file may be a scan."),
+    document("doc-perovskite-protocol", "prj-perovskite-stability", "exp-perovskite-humidity", "methodology", "ageing-chamber-protocol.pdf", 1, 204, 488, "processed", true),
+    document("doc-perovskite-design", "prj-perovskite-stability", "exp-perovskite-encapsulation", "methodology", "encapsulation-design.docx", 1, 119, 132, "processed", true),
+    document("doc-perovskite-reference", "prj-perovskite-stability", null, "research_context", "degradation-reference-study.pdf", 1, 118, 3075, "processed", null),
   ];
+
+  const requirement = (
+    documentId: string,
+    kind: RequirementKind,
+    statement: string,
+    source: string,
+    decision: RequirementDecision = "confirmed",
+  ) => ({ documentId, kind, statement, source, decision });
+
+  const requirements: RequirementRecord[] = [
+    requirement("doc-wheat-protocol", "sample_size", "20 plots: five nitrogen rates in four replicate blocks", "Page 2, Design"),
+    requirement("doc-wheat-protocol", "required_variables", "Plot, block, nitrogen rate, grain yield and grain moisture", "Page 5, Records"),
+    requirement("doc-wheat-protocol", "groups_conditions", "Nitrogen rates of 0, 60, 120, 180 and 240 kg/ha", "Page 3, Treatments"),
+    requirement("doc-wheat-protocol", "measurement_units", "Grain yield in t/ha and grain moisture in %", "Page 5, Records"),
+    requirement("doc-wheat-protocol", "expected_ranges", "Grain moisture between 10% and 20% at harvest", "Page 6, Quality checks"),
+    requirement("doc-wheat-pot-plan", "sample_size", "30 pots: five nitrogen rates with six replicates", "Section 2.1", "pending"),
+    requirement("doc-wheat-pot-plan", "required_variables", "Pot, nitrogen rate, shoot dry mass and root dry mass", "Section 3.4", "pending"),
+    requirement("doc-wheat-pot-plan", "measurement_units", "Dry mass in g", "Section 3.4", "pending"),
+    requirement("doc-wheat-pot-plan", "experiment_duration", "Harvest 42 days after sowing", "Section 4", "pending"),
+    requirement("doc-zebrafish-protocol", "sample_size", "48 larvae per clutch", "Page 2, Animals"),
+    requirement("doc-zebrafish-protocol", "groups_conditions", "Alternating light and dark phases", "Page 3, Assay"),
+    requirement("doc-zebrafish-protocol", "measurement_frequency", "Distance moved recorded once per minute", "Page 4, Tracking"),
+    requirement("doc-zebrafish-dose", "groups_conditions", "Six caffeine concentrations and one vehicle control", "Page 1, Design"),
+    requirement("doc-zebrafish-dose", "measurement_units", "Caffeine concentration in mg/L", "Page 2, Dosing"),
+    requirement("doc-estuary-procedure", "sample_size", "Twelve fixed stations on every survey", "Section 1.2"),
+    requirement("doc-estuary-procedure", "measurement_frequency", "One survey per month on the ebb tide", "Section 2"),
+    requirement("doc-perovskite-protocol", "groups_conditions", "Three relative humidity levels", "Page 2, Conditions"),
+    requirement("doc-perovskite-protocol", "measurement_units", "Power conversion efficiency in %", "Page 3, Logging"),
+    requirement("doc-perovskite-design", "groups_conditions", "Glass-glass, polymer and unprotected films", "Section 1"),
+  ].map((item, index) => ({ ...item, id: `req-${index + 1}` }));
 
   const datasets: MockDatabase["datasets"] = [
-    { id: "ds-wheat-yield", projectId: "prj-wheat-nitrogen", experimentId: "exp-wheat-field", name: "Grain Yield by Plot" },
-    { id: "ds-wheat-soil", projectId: "prj-wheat-nitrogen", experimentId: "exp-wheat-field", name: "Soil Nitrate Cores" },
-    { id: "ds-wheat-pot", projectId: "prj-wheat-nitrogen", experimentId: "exp-wheat-pot", name: "Pot Biomass Harvest" },
-    { id: "ds-zebrafish-track", projectId: "prj-zebrafish-locomotion", experimentId: "exp-zebrafish-light", name: "Locomotion Tracking Export" },
-    { id: "ds-zebrafish-dose", projectId: "prj-zebrafish-locomotion", experimentId: "exp-zebrafish-dose", name: "Dose Response Summary" },
-    { id: "ds-estuary-water", projectId: "prj-estuary-survey", experimentId: "exp-estuary-transect", name: "Transect Water Samples" },
-    { id: "ds-perovskite-log", projectId: "prj-perovskite-stability", experimentId: "exp-perovskite-humidity", name: "Film Efficiency Log" },
-    { id: "ds-perovskite-encapsulation", projectId: "prj-perovskite-stability", experimentId: "exp-perovskite-encapsulation", name: "Encapsulation Readings" },
+    { id: "ds-wheat-yield", projectId: "prj-wheat-nitrogen", experimentId: "exp-wheat-field", name: "Grain Yield by Plot", description: "" },
+    { id: "ds-wheat-soil", projectId: "prj-wheat-nitrogen", experimentId: "exp-wheat-field", name: "Soil Nitrate Cores", description: "" },
+    { id: "ds-wheat-pot", projectId: "prj-wheat-nitrogen", experimentId: "exp-wheat-pot", name: "Pot Biomass Harvest", description: "" },
+    { id: "ds-zebrafish-track", projectId: "prj-zebrafish-locomotion", experimentId: "exp-zebrafish-light", name: "Locomotion Tracking Export", description: "" },
+    { id: "ds-zebrafish-dose", projectId: "prj-zebrafish-locomotion", experimentId: "exp-zebrafish-dose", name: "Dose Response Summary", description: "" },
+    { id: "ds-estuary-water", projectId: "prj-estuary-survey", experimentId: "exp-estuary-transect", name: "Transect Water Samples", description: "" },
+    { id: "ds-perovskite-log", projectId: "prj-perovskite-stability", experimentId: "exp-perovskite-humidity", name: "Film Efficiency Log", description: "" },
+    { id: "ds-perovskite-encapsulation", projectId: "prj-perovskite-stability", experimentId: "exp-perovskite-encapsulation", name: "Encapsulation Readings", description: "" },
   ];
 
-  const datasetVersions: MockDatabase["datasetVersions"] = [
-    { datasetId: "ds-wheat-yield", version: 1, filename: "grain_yield_plots.csv", format: "csv", uploadedAt: daysAgo(12) },
-    { datasetId: "ds-wheat-yield", version: 2, filename: "grain_yield_plots_rev.csv", format: "csv", uploadedAt: daysAgo(4) },
-    { datasetId: "ds-wheat-soil", version: 1, filename: "soil_nitrate_cores.xlsx", format: "xlsx", uploadedAt: daysAgo(9) },
-    { datasetId: "ds-wheat-pot", version: 1, filename: "pot_biomass.csv", format: "csv", uploadedAt: daysAgo(1.1) },
-    { datasetId: "ds-zebrafish-track", version: 1, filename: "tracking_export.csv", format: "csv", uploadedAt: daysAgo(6) },
-    { datasetId: "ds-zebrafish-dose", version: 1, filename: "dose_response.xlsx", format: "xlsx", uploadedAt: daysAgo(2.1) },
-    { datasetId: "ds-estuary-water", version: 1, filename: "transect_samples.csv", format: "csv", uploadedAt: daysAgo(20) },
-    { datasetId: "ds-perovskite-log", version: 1, filename: "film_efficiency.csv", format: "csv", uploadedAt: daysAgo(150) },
-    { datasetId: "ds-perovskite-log", version: 2, filename: "film_efficiency_full.csv", format: "csv", uploadedAt: daysAgo(60) },
-    { datasetId: "ds-perovskite-encapsulation", version: 1, filename: "encapsulation_readings.xlsx", format: "xlsx", uploadedAt: daysAgo(40) },
+  const datasetVersion = (
+    datasetId: string,
+    version: number,
+    filename: string,
+    format: DatasetFormat,
+    sizeKb: number,
+    days: number,
+  ): DatasetVersion => ({
+    datasetId,
+    version,
+    filename,
+    format,
+    sizeBytes: sizeKb * 1024,
+    uploadedAt: daysAgo(days),
+    status: "processed",
+  });
+
+  const datasetVersions = [
+    datasetVersion("ds-wheat-yield", 1, "grain_yield_plots.csv", "csv", 14, 12),
+    datasetVersion("ds-wheat-yield", 2, "grain_yield_plots_rev.csv", "csv", 15, 4),
+    datasetVersion("ds-wheat-soil", 1, "soil_nitrate_cores.xlsx", "xlsx", 41, 9),
+    datasetVersion("ds-wheat-pot", 1, "pot_biomass.csv", "csv", 6, 1.1),
+    datasetVersion("ds-zebrafish-track", 1, "tracking_export.csv", "csv", 2240, 6),
+    datasetVersion("ds-zebrafish-dose", 1, "dose_response.xlsx", "xlsx", 28, 2.1),
+    datasetVersion("ds-estuary-water", 1, "transect_samples.csv", "csv", 87, 20),
+    datasetVersion("ds-perovskite-log", 1, "film_efficiency.csv", "csv", 310, 150),
+    datasetVersion("ds-perovskite-log", 2, "film_efficiency_full.csv", "csv", 642, 60),
+    datasetVersion("ds-perovskite-encapsulation", 1, "encapsulation_readings.xlsx", "xlsx", 53, 40),
   ];
 
   const run = (
@@ -257,5 +318,14 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
     ),
   ].map((item, index) => ({ ...item, id: `act-${index + 1}` }));
 
-  return { projects, experiments, documents, datasets, datasetVersions, runs, activity };
+  return {
+    projects,
+    experiments,
+    documents,
+    requirements,
+    datasets,
+    datasetVersions,
+    runs,
+    activity,
+  };
 }

@@ -76,6 +76,21 @@ export function InlineError({ children }: { children: ReactNode }) {
   );
 }
 
+/** Shown above data that could not be refreshed, so nobody mistakes it for current. */
+export function StaleNotice({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-warning"
+    >
+      Could not refresh. This may be out of date.
+      <Button size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 export function Skeleton({ className }: { className?: string }) {
   return (
     <div aria-hidden className={cn("rounded-xl bg-gray-100 motion-safe:animate-pulse", className)} />

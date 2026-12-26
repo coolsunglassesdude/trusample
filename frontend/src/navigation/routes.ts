@@ -55,8 +55,8 @@ interface ProjectNavItem {
 
 export const projectNav: ProjectNavItem[] = [
   { screen: "overview", label: "Project Overview", icon: LayoutGrid, segment: "", built: true },
-  { screen: "brain", label: "Project Brain", icon: Brain, segment: "brain", built: false },
-  { screen: "uploads", label: "Data Upload", icon: Upload, segment: "uploads", built: false },
+  { screen: "brain", label: "Project Brain", icon: Brain, segment: "brain", built: true },
+  { screen: "uploads", label: "Data Upload", icon: Upload, segment: "uploads", built: true },
   { screen: "datasets", label: "Dataset Overview", icon: Table2, segment: "datasets", built: false },
   { screen: "validation", label: "Validation", icon: ShieldCheck, segment: "validation", built: false },
   { screen: "results", label: "Validation Results", icon: ListChecks, segment: "results", built: false },

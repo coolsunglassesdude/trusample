@@ -4,13 +4,14 @@ import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { cn } from "@/utils/cn";
 import { Button, IconButton } from "./button";
+import { InlineError } from "./states";
 
 type Placement = "center" | "left" | "right";
 
 const placements: Record<Placement, string> = {
   center: "m-auto w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] rounded-xl",
   left: "mr-auto h-dvh max-h-dvh w-72 max-w-[85vw]",
-  right: "ml-auto h-dvh max-h-dvh w-full max-w-md",
+  right: "ml-auto h-dvh max-h-dvh w-full max-w-lg",
 };
 
 interface OverlayProps {
@@ -91,7 +92,7 @@ export function Modal({ open, onClose, title, description, children }: PanelProp
   );
 }
 
-/** Slides over the page edge. Used for mobile navigation and, later, detail panels. */
+/** Slides over the page edge. Used for mobile navigation. */
 export function SidePanel({
   open,
   onClose,
@@ -112,13 +113,50 @@ export function SidePanel({
   );
 }
 
+interface DetailPanelProps extends PanelProps {
+  /** Actions that stay visible while the content scrolls. */
+  footer?: ReactNode;
+}
+
+/** Shows one record in full beside the list it came from. */
+export function DetailPanel({
+  open,
+  onClose,
+  title,
+  description,
+  footer,
+  children,
+}: DetailPanelProps) {
+  const titleId = useId();
+  return (
+    <Overlay open={open} onClose={onClose} placement="right" labelledBy={titleId}>
+      <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <div className="min-w-0">
+          <h2 id={titleId} className="text-lg leading-snug font-bold break-words">
+            {title}
+          </h2>
+          {description && <div className="mt-1.5">{description}</div>}
+        </div>
+        <IconButton label="Close" onClick={onClose} className="-mr-2">
+          <X aria-hidden className="size-5" />
+        </IconButton>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+      {footer && <div className="border-t border-line px-6 py-4">{footer}</div>}
+    </Overlay>
+  );
+}
+
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
   /** State what will be lost and whether it can be undone. */
   description: string;
   confirmLabel: string;
+  /** Use "primary" when nothing is destroyed. */
+  variant?: "danger" | "primary";
   busy?: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -128,17 +166,24 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  variant = "danger",
   busy,
+  error,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   return (
     <Modal open={open} onClose={onCancel} title={title} description={description}>
+      {error && (
+        <div className="mb-4">
+          <InlineError>{error}</InlineError>
+        </div>
+      )}
       <div className="flex justify-end gap-2">
         <Button data-autofocus onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="danger" busy={busy} onClick={onConfirm}>
+        <Button variant={variant} busy={busy} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>

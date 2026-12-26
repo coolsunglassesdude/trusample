@@ -1,5 +1,8 @@
 import type {
   ActivityEvent,
+  DatasetVersionSummary,
+  DocumentDetails,
+  DocumentSummary,
   ExperimentSummary,
   MethodologyRef,
   Project,
@@ -8,11 +11,10 @@ import type {
   ProjectStatistics,
   ProjectSummary,
   RecentUpload,
-  ResearchDocument,
   ValidationRunSummary,
 } from "@/types";
 import { ServiceError } from "../errors";
-import type { MockDatabase, RunRecord } from "./database";
+import type { DocumentRecord, MockDatabase, RunRecord } from "./database";
 
 /** SIMULATED BACKEND. Every count is computed from stored records, never typed in. */
 
@@ -55,7 +57,7 @@ export function selectRuns(db: MockDatabase, projectId?: string): ValidationRunS
     }));
 }
 
-function toMethodologyRef(document: ResearchDocument | undefined): MethodologyRef | null {
+function toMethodologyRef(document: DocumentRecord | undefined): MethodologyRef | null {
   if (!document) return null;
   return {
     documentId: document.id,
@@ -105,9 +107,14 @@ export function selectExperiments(db: MockDatabase, projectId: string): Experime
   return db.experiments
     .filter((experiment) => experiment.projectId === projectId)
     .map((experiment) => {
-      const methodology = db.documents
-        .filter((item) => item.category === "methodology" && item.experimentId === experiment.id)
-        .sort(byNewest((item) => item.uploadedAt))[0];
+      const readable = db.documents
+        .filter((item) => item.projectId === projectId && item.category === "methodology")
+        .filter((item) => item.status === "processed" || item.status === "needs_review")
+        .sort(byNewest((item) => item.uploadedAt));
+      // A protocol written for this experiment takes priority over a project-wide one.
+      const methodology =
+        readable.find((item) => item.experimentId === experiment.id) ??
+        readable.find((item) => item.experimentId === null);
       const latestRun = db.runs
         .filter((run) => run.experimentId === experiment.id)
         .sort(byNewest((run) => run.startedAt))[0];
@@ -156,4 +163,54 @@ export function selectUploads(db: MockDatabase, projectId: string): RecentUpload
       ];
     })
     .sort(byNewest((upload) => upload.uploadedAt));
+}
+
+export function requireDocument(db: MockDatabase, documentId: string): DocumentRecord {
+  const document = db.documents.find((item) => item.id === documentId);
+  if (!document) throw new ServiceError("not_found", "This document does not exist.");
+  return document;
+}
+
+function toDocumentSummary(db: MockDatabase, document: DocumentRecord): DocumentSummary {
+  const experiment = db.experiments.find((item) => item.id === document.experimentId);
+  return {
+    ...document,
+    experimentName: experiment?.name ?? null,
+    runCount: db.runs.filter((run) => run.methodologyId === document.id).length,
+  };
+}
+
+export function selectDocuments(db: MockDatabase, projectId: string): DocumentSummary[] {
+  return db.documents
+    .filter((document) => document.projectId === projectId)
+    .sort(byNewest((document) => document.uploadedAt))
+    .map((document) => toDocumentSummary(db, document));
+}
+
+export function selectDocumentDetails(db: MockDatabase, documentId: string): DocumentDetails {
+  return {
+    ...toDocumentSummary(db, requireDocument(db, documentId)),
+    requirements: db.requirements.filter((item) => item.documentId === documentId),
+  };
+}
+
+export function selectDatasetVersions(
+  db: MockDatabase,
+  projectId: string,
+): DatasetVersionSummary[] {
+  return db.datasets
+    .filter((dataset) => dataset.projectId === projectId)
+    .flatMap((dataset) => {
+      const versions = db.datasetVersions.filter((item) => item.datasetId === dataset.id);
+      const latest = Math.max(...versions.map((item) => item.version));
+      const experiment = db.experiments.find((item) => item.id === dataset.experimentId);
+      return versions.map((version) => ({
+        ...version,
+        name: dataset.name,
+        experimentId: dataset.experimentId,
+        experimentName: experiment?.name ?? "Unknown experiment",
+        isLatest: version.version === latest,
+      }));
+    })
+    .sort(byNewest((version) => version.uploadedAt));
 }

@@ -28,10 +28,12 @@ const resets: Record<Reset, { title: string; description: string; confirm: strin
 export function SampleDataButton() {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<Reset | null>(null);
+  const [resetting, setResetting] = useState(false);
 
-  function runReset() {
-    if (pending === "restore") mockControls.restoreSampleData();
-    else mockControls.clearAllData();
+  async function runReset() {
+    setResetting(true);
+    if (pending === "restore") await mockControls.restoreSampleData();
+    else await mockControls.clearAllData();
     // A full load drops every screen's cached copy of the old data.
     window.location.assign(routes.dashboard);
   }
@@ -51,7 +53,7 @@ export function SampleDataButton() {
         open={open && !pending}
         onClose={() => setOpen(false)}
         title="You are viewing sample data"
-        description="The TruSample backend is not connected. Projects, files and findings here are invented for demonstration, are not scientific results, and are stored only in this browser."
+        description="The TruSample backend is not connected. Projects, files and findings here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too, and their contents are not read."
       >
         <FailRequestsToggle />
         <div className="mt-5 flex flex-wrap gap-2">
@@ -65,6 +67,7 @@ export function SampleDataButton() {
         title={pending ? resets[pending].title : ""}
         description={pending ? resets[pending].description : ""}
         confirmLabel={pending ? resets[pending].confirm : ""}
+        busy={resetting}
         onConfirm={runReset}
         onCancel={() => setPending(null)}
       />

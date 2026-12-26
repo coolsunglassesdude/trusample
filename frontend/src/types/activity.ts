@@ -3,6 +3,8 @@ export const ACTIVITY_TYPES = [
   "project_updated",
   "experiment_added",
   "document_uploaded",
+  "document_deleted",
+  "methodology_verified",
   "dataset_registered",
   "validation_completed",
   "validation_failed",

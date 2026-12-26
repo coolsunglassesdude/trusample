@@ -1,8 +1,9 @@
-import type { ActivityType, ExperimentInput, ProjectInput } from "@/types";
+import type { ExperimentInput, ProjectInput } from "@/types";
 import type { Services } from "../contracts";
-import { ServiceError } from "../errors";
 import { createEmptyDatabase, readDatabase, writeDatabase } from "./database";
-import type { MockDatabase } from "./database";
+import { mockDatasets } from "./datasets";
+import { mockDocuments } from "./documents";
+import { clearFiles } from "./file-store";
 import { getFailRequests, setFailRequests, simulateRequest } from "./network";
 import {
   requireProject,
@@ -14,30 +15,10 @@ import {
   selectStatistics,
   selectUploads,
 } from "./queries";
+import { createId, requireName, withActivity } from "./records";
 import { createSampleDatabase } from "./sample-data";
 
 /** SIMULATED BACKEND. Implements `Services` in the browser until FastAPI is connected. */
-
-function createId(prefix: string): string {
-  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
-}
-
-function requireName(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) throw new ServiceError("invalid", "Enter a name.");
-  return trimmed;
-}
-
-function withActivity(
-  db: MockDatabase,
-  type: ActivityType,
-  projectId: string,
-  subject: string,
-  occurredAt: string,
-): MockDatabase {
-  const event = { id: createId("act"), type, projectId, subject, occurredAt };
-  return { ...db, activity: [event, ...db.activity] };
-}
 
 function cleanProject(input: ProjectInput): ProjectInput {
   return { ...input, name: requireName(input.name), description: input.description.trim() };
@@ -113,6 +94,13 @@ export const mockServices: Services = {
         return project;
       }),
 
+    listExperiments: (projectId) =>
+      simulateRequest(() => {
+        const db = readDatabase();
+        requireProject(db, projectId);
+        return db.experiments.filter((experiment) => experiment.projectId === projectId);
+      }),
+
     addExperiment: (projectId, input: ExperimentInput) =>
       simulateRequest(() => {
         const db = readDatabase();
@@ -137,6 +125,9 @@ export const mockServices: Services = {
       }),
   },
 
+  documents: mockDocuments,
+  datasets: mockDatasets,
+
   activity: {
     list: ({ projectId, type, page, pageSize }) =>
       simulateRequest(() => {
@@ -151,8 +142,14 @@ export const mockServices: Services = {
 
 /** Used only by the "Sample data" dialog. Remove both when a real adapter is connected. */
 export const mockControls = {
-  restoreSampleData: () => writeDatabase(createSampleDatabase()),
-  clearAllData: () => writeDatabase(createEmptyDatabase()),
+  async restoreSampleData() {
+    await clearFiles();
+    writeDatabase(createSampleDatabase());
+  },
+  async clearAllData() {
+    await clearFiles();
+    writeDatabase(createEmptyDatabase());
+  },
   getFailRequests,
   setFailRequests,
 };
