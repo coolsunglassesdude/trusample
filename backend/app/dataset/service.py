@@ -1,12 +1,10 @@
 """Registers uploaded files as research datasets and inspects them."""
 
-import datetime as dt
 import logging
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -15,10 +13,10 @@ from app.database.brain_repositories import ExperimentRepository
 from app.database.dataset_repositories import DatasetRepository
 from app.database.models import Dataset, ProjectFile
 from app.database.repositories import FileRepository
+from app.dataset.display import Displayed, displayable, is_shortened
 from app.dataset.inspection import Inspection, inspect_table
 from app.dataset.reading import (
     DATASET_FILE_TYPES,
-    FORMULA_WITHOUT_RESULT,
     Table,
     is_blank,
     open_table,
@@ -31,8 +29,6 @@ from app.project_brain.transactions import transaction
 # Log IDs and exception types only: names and values may be sensitive.
 logger = logging.getLogger(__name__)
 
-PREVIEW_TEXT_LENGTH = 500
-
 
 @dataclass(frozen=True)
 class DatasetView:
@@ -44,7 +40,7 @@ class DatasetView:
 @dataclass(frozen=True)
 class Preview:
     columns: list[str | None]
-    rows: list[tuple[int, list[Any]]]
+    rows: list[tuple[int, list[Displayed]]]
     has_shortened_text: bool
 
 
@@ -127,23 +123,28 @@ class DatasetService:
         """Read the first rows that contain data, straight from the original."""
         dataset = self._require(project_id, dataset_id)
         columns = Inspection.model_validate(dataset.inspection).columns
-        file = self._files.get(project_id, dataset.file_id)
         rows = []
         shortened = False
-        with self._open(file, dataset.sheet_name, dataset.header_row) as table:
+        with self.open(project_id, dataset_id) as table:
             for number, row in table.rows:
                 if all(is_blank(value) for value in row):
                     continue
-                values = [_displayable(value) for value in row[: len(columns)]]
+                values = list(row[: len(columns)])
                 values += [None] * (len(columns) - len(values))
-                for index, value in enumerate(values):
-                    if isinstance(value, str) and len(value) > PREVIEW_TEXT_LENGTH:
-                        values[index] = value[:PREVIEW_TEXT_LENGTH]
-                        shortened = True
+                shortened = shortened or any(is_shortened(value) for value in values)
+                values = [displayable(value) for value in values]
                 rows.append((number, values))
                 if len(rows) == limit:
                     break
         return Preview([column.name for column in columns], rows, shortened)
+
+    @contextmanager
+    def open(self, project_id: uuid.UUID, dataset_id: uuid.UUID) -> Iterator[Table]:
+        """Read a dataset's table from its original file."""
+        dataset = self._require(project_id, dataset_id)
+        file = self._files.get(project_id, dataset.file_id)
+        with self._open(file, dataset.sheet_name, dataset.header_row) as table:
+            yield table
 
     @contextmanager
     def _open(
@@ -182,13 +183,3 @@ class DatasetService:
     def _views(self, datasets: Sequence[Dataset]) -> Sequence[DatasetView]:
         files = self._files.with_latest_versions(d.file_id for d in datasets)
         return [DatasetView(d, *files[d.file_id]) for d in datasets]
-
-
-def _displayable(value: Any) -> str | int | float | bool | None:
-    if value is FORMULA_WITHOUT_RESULT:
-        return None
-    if isinstance(value, (dt.date, dt.time)):
-        return value.isoformat()
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    return str(value)

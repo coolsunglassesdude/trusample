@@ -91,6 +91,19 @@ hold a methodology variable.
 - Unit differences are reported, never converted.
 - Saving replaces the whole mapping, so a validation run must record the mapping it used.
 
+## How the working copy works
+
+`PreparationService.build()` reads the original and returns typed columns in memory. It
+is never saved, and validation should use it instead of reading files itself.
+
+- Only confirmed `variable` and `timestamp` columns are converted, to numbers or dates.
+  IDs, groups and undecided columns stay exactly as written.
+- `changes` lists every change with every affected row. `originals` keeps each value as
+  it was.
+- A value that can't be converted with certainty is in `problems`, with the reason. In
+  `values`, None means blank unless `problems` has the same index.
+- Units are never converted.
+
 ## Changing the database
 
 - After changing models: `python -m alembic revision --autogenerate -m "description"`.

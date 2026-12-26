@@ -1,4 +1,4 @@
-"""Dataset registration, inspection, preview and column mapping endpoints."""
+"""Dataset registration, inspection, column mapping and preparation endpoints."""
 
 import uuid
 from typing import Annotated
@@ -13,8 +13,15 @@ from app.api.dataset_schemas import (
     DatasetSummary,
     MappingRecord,
     MappingUpdate,
+    WorkingCopyRecord,
 )
-from app.api.dependencies import CurrentUserId, DatasetDep, MappingDep, ProjectAccess
+from app.api.dependencies import (
+    CurrentUserId,
+    DatasetDep,
+    MappingDep,
+    PreparationDep,
+    ProjectAccess,
+)
 
 router = APIRouter(prefix="/api/projects/{project_id}/datasets", tags=["datasets"])
 
@@ -96,4 +103,20 @@ def save_mapping(
             methodology_version=body.methodology_version,
             user_id=user_id,
         )
+    )
+
+
+@router.get("/{dataset_id}/working-copy", response_model=WorkingCopyRecord)
+def get_working_copy(
+    project_id: ProjectAccess,
+    dataset_id: uuid.UUID,
+    preparation: PreparationDep,
+    rows: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """How the data is read for validation: every change, and the first rows.
+
+    Rebuilt from the original each time. Nothing is saved.
+    """
+    return WorkingCopyRecord.from_working_copy(
+        preparation.build(project_id, dataset_id), rows=rows
     )

@@ -1,6 +1,7 @@
 """Request and response shapes for datasets."""
 
 import uuid
+from collections import defaultdict
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,9 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.brain_schemas import SourceFile
 from app.api.schemas import UtcDatetime
 from app.database.models import ColumnRole
+from app.dataset.display import Displayed, displayable, is_shortened
 from app.dataset.inspection import MAX_COLUMNS, Inspection
 from app.dataset.mapping import Decision, MappingView
 from app.dataset.matching import Basis
+from app.dataset.preparation import ChangeCode, PreparedKind, Problem, WorkingCopy
 from app.dataset.service import DatasetView, Preview
 from app.project_brain.requirements import Label
 
@@ -73,7 +76,7 @@ class DatasetList(BaseModel):
 
 class PreviewRow(BaseModel):
     row_number: int  # as in the original file
-    values: list[str | int | float | bool | None]
+    values: list[Displayed]
 
 
 class DatasetPreview(BaseModel):
@@ -195,4 +198,117 @@ class MappingRecord(BaseModel):
             variables=[VariableRecord.model_validate(v) for v in view.variables],
             columns=columns,
             issues=[IssueRecord.model_validate(issue) for issue in view.issues],
+        )
+
+
+_CHANGE_MESSAGES = {
+    ChangeCode.BLANK_ROWS_SKIPPED: "Blank rows between rows of data were skipped.",
+    ChangeCode.SHORT_ROWS_FILLED: "Rows shorter than the table were filled with blanks.",
+    ChangeCode.COLUMN_LEFT_OUT: "The column was left out because it is ignored.",
+    ChangeCode.BLANK_TO_MISSING: "Empty text was read as a missing value.",
+    ChangeCode.TEXT_TO_NUMBER: "Text was read as a number.",
+    ChangeCode.TEXT_TO_DATE: "Text was read as a date.",
+    ChangeCode.DATE_ORDER_APPLIED: (
+        "Dates that could be read two ways follow the order of the clear ones."
+    ),
+    ChangeCode.SHORT_YEAR_EXPANDED: (
+        "Two-digit years were read as 1969 to 2068."
+    ),
+}
+_PROBLEM_MESSAGES = {
+    Problem.NOT_A_NUMBER: "The value is not a number.",
+    Problem.COMMA_NUMBER: "The comma could mark decimals or thousands.",
+    Problem.NOT_A_DATE: "The value is not a valid date.",
+    Problem.AMBIGUOUS_DATE: "The date could be day/month or month/day.",
+    Problem.MIXED_TIME_ZONES: "Only some of the times state a time zone.",
+    Problem.FORMULA_WITHOUT_RESULT: "The Excel formula has no saved result.",
+}
+_ROWS_SHOWN = 10
+
+
+class RowGroup(BaseModel):
+    message: str
+    column_position: int | None
+    row_count: int
+    first_rows: list[int]  # at most 10, numbered as in the original
+
+
+class ChangeRecord(RowGroup):
+    code: ChangeCode
+
+
+class ProblemRecord(RowGroup):
+    code: Problem
+
+
+class PreparedColumnRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    position: int
+    name: str | None
+    role: ColumnRole | None
+    variable: str | None
+    unit: str | None
+    kind: PreparedKind
+
+
+class PreparedRow(BaseModel):
+    row_number: int
+    originals: list[Displayed]  # in the order of ``columns``
+    values: list[Displayed]
+
+
+class WorkingCopyRecord(BaseModel):
+    dataset_id: uuid.UUID
+    row_count: int
+    columns: list[PreparedColumnRecord]
+    changes: list[ChangeRecord]
+    problems: list[ProblemRecord]  # values that were not converted
+    rows: list[PreparedRow]
+    has_shortened_text: bool
+
+    @classmethod
+    def from_working_copy(cls, copy: WorkingCopy, *, rows: int) -> Self:
+        problems = []
+        for column in copy.columns:
+            grouped = defaultdict(list)
+            for index in sorted(column.problems):
+                grouped[column.problems[index]].append(copy.row_numbers[index])
+            problems += [
+                ProblemRecord(
+                    code=code,
+                    message=_PROBLEM_MESSAGES[code],
+                    column_position=column.position,
+                    row_count=len(affected),
+                    first_rows=affected[:_ROWS_SHOWN],
+                )
+                for code, affected in grouped.items()
+            ]
+        shown = range(min(rows, len(copy.row_numbers)))
+        return cls(
+            dataset_id=copy.dataset_id,
+            row_count=len(copy.row_numbers),
+            columns=[PreparedColumnRecord.model_validate(c) for c in copy.columns],
+            changes=[
+                ChangeRecord(
+                    code=change.code,
+                    message=_CHANGE_MESSAGES[change.code],
+                    column_position=change.column_position,
+                    row_count=len(change.rows),
+                    first_rows=change.rows[:_ROWS_SHOWN],
+                )
+                for change in copy.changes
+            ],
+            problems=problems,
+            rows=[
+                PreparedRow(
+                    row_number=copy.row_numbers[i],
+                    originals=[displayable(c.originals[i]) for c in copy.columns],
+                    values=[displayable(c.values[i]) for c in copy.columns],
+                )
+                for i in shown
+            ],
+            has_shortened_text=any(
+                is_shortened(c.originals[i]) for c in copy.columns for i in shown
+            ),
         )

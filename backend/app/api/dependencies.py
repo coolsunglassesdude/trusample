@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database.repositories import FileRepository, ProjectRepository
 from app.dataset.mapping import MappingService
+from app.dataset.preparation import PreparationService
 from app.dataset.service import DatasetService
 from app.ingestion.service import IngestionService
 from app.project_brain.experiments import ExperimentService
@@ -105,6 +106,12 @@ def get_mapping_service(session: SessionDep) -> MappingService:
     return MappingService(session)
 
 
+def get_preparation_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> PreparationService:
+    return PreparationService(session, request.app.state.storage, settings)
+
+
 ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
@@ -113,3 +120,4 @@ ResearchDep = Annotated[ResearchService, Depends(get_research_service)]
 OverviewDep = Annotated[OverviewService, Depends(get_overview_service)]
 DatasetDep = Annotated[DatasetService, Depends(get_dataset_service)]
 MappingDep = Annotated[MappingService, Depends(get_mapping_service)]
+PreparationDep = Annotated[PreparationService, Depends(get_preparation_service)]
