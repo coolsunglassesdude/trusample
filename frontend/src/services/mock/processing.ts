@@ -1,4 +1,6 @@
-import type { DatasetVersionRecord, DocumentRecord, MockDatabase } from "./database";
+import type { DatasetVersionRecord, DocumentRecord, MockDatabase, RunRecord } from "./database";
+import { runDeadline } from "./progress";
+import { withActivity } from "./records";
 
 /**
  * SIMULATED BACKEND. Uploaded files stay in "processing" for a moment, then settle.
@@ -15,9 +17,13 @@ export function settleProcessing(db: MockDatabase): MockDatabase {
   const now = Date.now();
   const isDue = (item: DocumentRecord | DatasetVersionRecord) =>
     item.status === "processing" && (item.processingUntil ?? 0) <= now;
-  if (!db.documents.some(isDue) && !db.datasetVersions.some(isDue)) return db;
+  const isFinished = (run: RunRecord) => run.status === "running" && runDeadline(run) <= now;
+  const finished = db.runs.filter(isFinished);
+  if (!db.documents.some(isDue) && !db.datasetVersions.some(isDue) && finished.length === 0) {
+    return db;
+  }
 
-  return {
+  const next: MockDatabase = {
     ...db,
     documents: db.documents.map((item) =>
       isDue(item)
@@ -31,5 +37,21 @@ export function settleProcessing(db: MockDatabase): MockDatabase {
     datasetVersions: db.datasetVersions.map((item) =>
       isDue(item) ? { ...item, status: "processed", processingUntil: undefined } : item,
     ),
+    runs: db.runs.map((run) =>
+      isFinished(run)
+        ? { ...run, status: "completed", completedAt: new Date(runDeadline(run)).toISOString() }
+        : run,
+    ),
   };
+  return finished.reduce(
+    (current, run) =>
+      withActivity(
+        current,
+        "validation_completed",
+        run.projectId,
+        run.id,
+        new Date(runDeadline(run)).toISOString(),
+      ),
+    next,
+  );
 }

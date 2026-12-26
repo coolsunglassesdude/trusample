@@ -3,8 +3,17 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { globalNav, projectNav, routes } from "@/navigation/routes";
+import {
+  globalNav,
+  projectNav,
+  projectScreenHref,
+  type ProjectScreen,
+  routes,
+} from "@/navigation/routes";
 import { useCurrentProject } from "./project-context";
+
+/** The screen itself shows the record's name, so the trail only says what kind it is. */
+const recordLabels: Partial<Record<ProjectScreen, string>> = { datasets: "Dataset" };
 
 interface Crumb {
   label: string;
@@ -21,11 +30,16 @@ function useCrumbs(): Crumb[] {
   }
 
   const projectName = project.status === "ready" ? project.data.name : "Project";
-  const segment = pathname.split("/")[3];
+  const [, , , segment, record] = pathname.split("/");
   const screen = segment && projectNav.find((item) => item.segment === segment);
   const crumbs: Crumb[] = [{ label: "All Projects", href: routes.projects }];
   if (screen) {
-    crumbs.push({ label: projectName, href: routes.project(projectId) }, { label: screen.label });
+    crumbs.push({ label: projectName, href: routes.project(projectId) });
+    crumbs.push({
+      label: screen.label,
+      href: record ? (projectScreenHref(projectId, screen.screen) ?? undefined) : undefined,
+    });
+    if (record) crumbs.push({ label: recordLabels[screen.screen] ?? "Details" });
   } else {
     crumbs.push({ label: projectName });
   }

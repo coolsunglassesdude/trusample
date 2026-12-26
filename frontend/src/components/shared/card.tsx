@@ -21,7 +21,7 @@ export function Section({ id, title, action, children }: SectionProps) {
   return (
     <section aria-labelledby={id} className="min-w-0">
       <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
-        <h2 id={id} className="text-base font-bold">
+        <h2 id={id} className="scroll-mt-20 text-base font-bold">
           {title}
         </h2>
         {action}

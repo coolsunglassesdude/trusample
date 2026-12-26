@@ -1,17 +1,17 @@
 "use client";
 
-import { Cloud, FileSpreadsheet, FolderOpen, type LucideIcon } from "lucide-react";
+import { Cloud, FileSpreadsheet, FolderOpen } from "lucide-react";
 import { useState } from "react";
 import { StatusBadge } from "@/components/shared/badge";
 import { Card, Section } from "@/components/shared/card";
+import { RadioCards, type RadioCardOption } from "@/components/shared/radio-cards";
 import { UploadArea } from "@/components/shared/upload-area";
-import { cn } from "@/utils/cn";
 
 export const DATASET_EXTENSIONS = ["csv", "xlsx"];
 
 type Method = "local" | "folder" | "cloud";
 
-const methods: { value: Method; label: string; description: string; icon: LucideIcon }[] = [
+const methods: RadioCardOption<Method>[] = [
   {
     value: "local",
     label: "Local Upload",
@@ -36,39 +36,12 @@ export function UploadMethods({ onFiles }: { onFiles: (files: File[]) => void })
   const [method, setMethod] = useState<Method>("local");
   return (
     <Section id="upload-method" title="Choose how to upload">
-      <fieldset className="grid gap-3 sm:grid-cols-3">
-        <legend className="sr-only">Upload method</legend>
-        {methods.map(({ value, label, description, icon: Icon }) => (
-          <label
-            key={value}
-            className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 shadow-xs transition-colors",
-              "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-accent",
-              method === value
-                ? "border-brand-accent bg-brand-tint"
-                : "border-line bg-white hover:border-gray-300",
-            )}
-          >
-            <input
-              type="radio"
-              name="upload-method"
-              value={value}
-              checked={method === value}
-              onChange={() => setMethod(value)}
-              className="sr-only"
-            />
-            <Icon
-              aria-hidden
-              className={cn("size-5 shrink-0", method === value ? "text-brand" : "text-muted")}
-              strokeWidth={1.75}
-            />
-            <span>
-              <span className="block font-bold">{label}</span>
-              <span className="block text-[13px] text-muted">{description}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <RadioCards
+        legend="Upload method"
+        options={methods}
+        value={method}
+        onChange={setMethod}
+      />
       <div className="mt-3">
         {method === "cloud" ? (
           <CloudStorage />

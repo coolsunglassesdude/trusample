@@ -57,8 +57,8 @@ export const projectNav: ProjectNavItem[] = [
   { screen: "overview", label: "Project Overview", icon: LayoutGrid, segment: "", built: true },
   { screen: "brain", label: "Project Brain", icon: Brain, segment: "brain", built: true },
   { screen: "uploads", label: "Data Upload", icon: Upload, segment: "uploads", built: true },
-  { screen: "datasets", label: "Dataset Overview", icon: Table2, segment: "datasets", built: false },
-  { screen: "validation", label: "Validation", icon: ShieldCheck, segment: "validation", built: false },
+  { screen: "datasets", label: "Dataset Overview", icon: Table2, segment: "datasets", built: true },
+  { screen: "validation", label: "Validation", icon: ShieldCheck, segment: "validation", built: true },
   { screen: "results", label: "Validation Results", icon: ListChecks, segment: "results", built: false },
   { screen: "explanations", label: "AI Explanations", icon: Sparkles, segment: "explanations", built: false },
   { screen: "reports", label: "Reports & History", icon: FileText, segment: "reports", built: false },
@@ -73,4 +73,23 @@ export function projectScreenHref(
   const item = projectNav.find((candidate) => candidate.screen === screen);
   if (!item?.built) return null;
   return [routes.project(projectId), item.segment, ...path].filter(Boolean).join("/");
+}
+
+/** Dataset Overview for one version, or for the latest when no version is given. */
+export function datasetHref(projectId: string, datasetId: string, version?: number | string) {
+  const href = projectScreenHref(projectId, "datasets", encodeURIComponent(datasetId));
+  return href && version ? `${href}?version=${version}` : href;
+}
+
+export function validationHref(projectId: string, datasetId: string, version?: number | string) {
+  const href = projectScreenHref(projectId, "validation");
+  if (!href) return null;
+  const query = new URLSearchParams({ dataset: datasetId });
+  if (version) query.set("version", String(version));
+  return `${href}?${query}`;
+}
+
+export function documentHref(projectId: string, documentId: string) {
+  const href = projectScreenHref(projectId, "brain");
+  return href && `${href}?document=${encodeURIComponent(documentId)}`;
 }

@@ -1,8 +1,9 @@
 import { type LucideIcon, Upload } from "lucide-react";
+import Link from "next/link";
 import { StatusBadge } from "@/components/shared/badge";
 import { Button, ButtonLink } from "@/components/shared/button";
 import { Card } from "@/components/shared/card";
-import { type ProjectScreen, projectScreenHref } from "@/navigation/routes";
+import { datasetHref, type ProjectScreen, projectScreenHref } from "@/navigation/routes";
 import type { ProjectBrainSummary, RecentUpload } from "@/types";
 import { formatRelative } from "@/utils/format";
 import { brainStatusLabels } from "@/utils/labels";
@@ -80,6 +81,25 @@ export function ProjectBrainCard({
   );
 }
 
+function UploadLink({ projectId, upload }: { projectId: string; upload: RecentUpload }) {
+  const href = datasetHref(projectId, upload.datasetId, upload.version);
+  const name = (
+    <>
+      {upload.name} <span className="font-normal text-muted">v{upload.version}</span>
+    </>
+  );
+  if (!href) return <span className="min-w-0 truncate">{name}</span>;
+  return (
+    <Link
+      href={href}
+      title={upload.filename}
+      className="min-w-0 truncate font-semibold hover:text-brand hover:underline"
+    >
+      {name}
+    </Link>
+  );
+}
+
 export function DataUploadCard({
   projectId,
   datasetCount,
@@ -106,9 +126,7 @@ export function DataUploadCard({
               key={`${upload.datasetId}-${upload.version}`}
               className="flex items-baseline justify-between gap-3"
             >
-              <span className="min-w-0 truncate" title={upload.filename}>
-                {upload.name} <span className="text-muted">v{upload.version}</span>
-              </span>
+              <UploadLink projectId={projectId} upload={upload} />
               <span className="shrink-0 text-xs text-muted">
                 {formatRelative(upload.uploadedAt)}
               </span>

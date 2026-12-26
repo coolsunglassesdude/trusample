@@ -51,6 +51,7 @@ export function TextArea({ className, ...props }: ComponentProps<"textarea">) {
 export interface SelectOption {
   value: string;
   label: string;
+  disabled?: boolean;
 }
 
 interface SelectProps extends ComponentProps<"select"> {
@@ -62,7 +63,7 @@ export function Select({ options, className, ...props }: SelectProps) {
     <div className={cn("relative", className)}>
       <select className={cn(controlClass, "h-10 appearance-none truncate pr-9 pl-3")} {...props}>
         {options.map((option) => (
-          <option key={option.value} value={option.value}>
+          <option key={option.value} value={option.value} disabled={option.disabled}>
             {option.label}
           </option>
         ))}

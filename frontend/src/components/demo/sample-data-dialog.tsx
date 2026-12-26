@@ -53,7 +53,7 @@ export function SampleDataButton() {
         open={open && !pending}
         onClose={() => setOpen(false)}
         title="You are viewing sample data"
-        description="The TruSample backend is not connected. Projects, files and findings here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too, and their contents are not read."
+        description="The TruSample backend is not connected. Projects, files and findings here are invented for demonstration, are not scientific results, and are stored only in this browser. Files you upload stay here too. CSV files are read so you can inspect them, other files are not, and none of your files can be validated yet."
       >
         <FailRequestsToggle />
         <div className="mt-5 flex flex-wrap gap-2">

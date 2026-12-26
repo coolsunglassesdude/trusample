@@ -1,0 +1,175 @@
+import { REQUIREMENT_KINDS, typeIncludes, type ValidationSetup } from "@/types";
+import { pluralize } from "@/utils/format";
+import type { DatasetSelection, ValidationService } from "../contracts";
+import { ServiceError } from "../errors";
+import { type MockDatabase, readDatabase, type RunRecord, writeDatabase } from "./database";
+import { simulateRequest } from "./network";
+import { countUndecided, loadWorkingCopy, requireVersion, selectMethodology } from "./preparation";
+import { isGeneralCheck } from "./progress";
+import { requireProject, selectDatasetVersions, selectRunDetails, selectRuns } from "./queries";
+import { type FindingRecord, getSampleResult } from "./sample-findings";
+
+/**
+ * SIMULATED BACKEND. Stands in for the Python validation engine. It checks nothing: it replays
+ * findings written for the sample tables, and refuses any other data instead of reporting
+ * that nothing was wrong.
+ */
+
+interface Prepared {
+  setup: ValidationSetup;
+  variables: string[];
+}
+
+async function prepare(selection: DatasetSelection): Promise<Prepared> {
+  const { datasetId, version } = selection;
+  const record = requireVersion(readDatabase(), datasetId, version);
+  const copy = record.status === "processed" ? await loadWorkingCopy(record) : null;
+  // Read again, because loading the copy gave other actions time to write.
+  const db = readDatabase();
+  const dataset = db.datasets.find((item) => item.id === datasetId);
+  const summary = selectDatasetVersions(db, dataset?.projectId ?? "").find(
+    (item) => item.datasetId === datasetId && item.version === version,
+  );
+  if (!summary) throw new ServiceError("not_found", "This dataset does not exist.");
+
+  const columns = copy?.inspection?.columns.map((column) => column.name) ?? [];
+  const { variables, ...choice } = selectMethodology(db, selection, columns);
+  const requirements = db.requirements.filter(
+    (item) =>
+      item.documentId === choice.methodology?.documentId && item.decision === "confirmed",
+  );
+  const sample = getSampleResult(datasetId, version);
+
+  let general: string | null = null;
+  if (record.status === "processing") general = "This dataset is still being processed.";
+  else if (copy?.error) general = copy.error;
+  else if (!sample) {
+    general =
+      "Files you upload can be inspected but not validated yet, because the Python validation engine is not connected. Choose a sample dataset to try a run.";
+  }
+
+  let methodology = general;
+  const undecided = countUndecided(choice.mappings);
+  if (!methodology) {
+    if (!choice.methodology) methodology = "No verified methodology applies to this experiment.";
+    else if (undecided > 0) {
+      methodology = `${pluralize(undecided, "column mapping")} still ${undecided === 1 ? "needs" : "need"} your decision.`;
+    } else if (!choice.mappings.some((item) => item.status === "confirmed")) {
+      methodology = "Map at least one column to the methodology first.";
+    } else if (
+      sample?.methodologyId !== choice.methodology.documentId ||
+      requirements.some((item) => item.source === null)
+    ) {
+      methodology =
+        "There are no sample results for this methodology, and the Python validation engine is not connected.";
+    }
+  }
+  return {
+    variables,
+    setup: {
+      ...choice,
+      dataset: summary,
+      coveredRequirements: REQUIREMENT_KINDS.filter((kind) =>
+        requirements.some((item) => item.kind === kind),
+      ),
+      blocked: { general, methodology },
+    },
+  };
+}
+
+function nextRunId(db: MockDatabase): string {
+  const highest = Math.max(0, ...db.runs.map((run) => Number(run.id.replace("VR-", ""))));
+  return `VR-${String(highest + 1).padStart(4, "0")}`;
+}
+
+function replayFindings(
+  { setup, variables }: Prepared,
+  checks: RunRecord["checks"],
+): FindingRecord[] {
+  const { datasetId, version } = setup.dataset;
+  const confirmed = setup.mappings.filter((item) => item.status === "confirmed");
+  const mappedColumns = new Set(confirmed.map((item) => item.column));
+  const mappedVariables = new Set(confirmed.map((item) => item.variable));
+  const written = (getSampleResult(datasetId, version)?.findings ?? []).filter(
+    ({ check, column }) =>
+      isGeneralCheck(check) || column === null || mappedColumns.has(column),
+  );
+  const absent = variables
+    .filter((variable) => !mappedVariables.has(variable))
+    .map(
+      (variable): FindingRecord => ({
+        check: "required_variables",
+        severity: "error",
+        title: `No column is mapped to ${variable}`,
+        column: null,
+      }),
+    );
+  return [...written, ...absent].filter((finding) => checks.includes(finding.check));
+}
+
+export const mockValidation: ValidationService = {
+  async getSetup(selection) {
+    await simulateRequest(() => undefined);
+    return (await prepare(selection)).setup;
+  },
+
+  async start({ type, checks, ...selection }) {
+    await simulateRequest(() => undefined);
+    const prepared = await prepare(selection);
+    const { setup } = prepared;
+    for (const engine of ["general", "methodology"] as const) {
+      const reason = setup.blocked[engine];
+      if (reason && typeIncludes(type, engine)) throw new ServiceError("invalid", reason);
+    }
+    const enabled = checks.filter((check) =>
+      isGeneralCheck(check)
+        ? typeIncludes(type, "general")
+        : typeIncludes(type, "methodology") &&
+          setup.coveredRequirements.some((kind) => kind === check),
+    );
+    if (enabled.length === 0) throw new ServiceError("invalid", "Turn on at least one check.");
+
+    const db = readDatabase();
+    const { datasetId, version } = selection;
+    const dataset = db.datasets.find((item) => item.id === datasetId);
+    if (!dataset) throw new ServiceError("not_found", "This dataset does not exist.");
+    const busy = db.runs.some(
+      (run) =>
+        run.datasetId === datasetId && run.datasetVersion === version && run.status === "running",
+    );
+    if (busy) throw new ServiceError("invalid", "This dataset version is already being validated.");
+
+    const usesMethodology = typeIncludes(type, "methodology");
+    const run: RunRecord = {
+      id: nextRunId(db),
+      projectId: dataset.projectId,
+      experimentId: dataset.experimentId,
+      datasetId,
+      datasetVersion: version,
+      methodologyId: usesMethodology ? (setup.methodology?.documentId ?? null) : null,
+      type,
+      checks: enabled,
+      mappings: usesMethodology
+        ? setup.mappings
+            .filter((item) => item.status === "confirmed")
+            .map(({ column, variable }) => ({ column, variable }))
+        : [],
+      status: "running",
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+      failureReason: null,
+      findings: replayFindings(prepared, enabled),
+      reviewedFindings: 0,
+    };
+    return selectRunDetails(writeDatabase({ ...db, runs: [...db.runs, run] }), run.id);
+  },
+
+  getRun: (runId) => simulateRequest(() => selectRunDetails(readDatabase(), runId)),
+
+  listRuns: (projectId) =>
+    simulateRequest(() => {
+      const db = readDatabase();
+      requireProject(db, projectId);
+      return selectRuns(db, projectId);
+    }),
+};

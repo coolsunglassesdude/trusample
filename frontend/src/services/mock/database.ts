@@ -3,14 +3,19 @@ import type {
   Dataset,
   DatasetVersion,
   Experiment,
-  FindingCounts,
   MethodologyRequirement,
+  PreparationKind,
   Project,
   ResearchDocument,
+  ResearchSet,
   RunStatus,
+  ValidationCheck,
+  ValidationRunDetails,
+  ValidationType,
 } from "@/types";
 import { settleProcessing } from "./processing";
 import { createSampleDatabase } from "./sample-data";
+import type { FindingRecord } from "./sample-findings";
 
 /** SIMULATED BACKEND. Records live in this browser's localStorage and nowhere else. */
 
@@ -21,11 +26,38 @@ export interface RunRecord {
   datasetId: string;
   datasetVersion: number;
   methodologyId: string | null;
+  type: ValidationType;
+  checks: ValidationCheck[];
+  mappings: ValidationRunDetails["mappings"];
   status: RunStatus;
   startedAt: string;
-  findingCounts: FindingCounts | null;
-  openFindings: number;
+  completedAt: string | null;
+  failureReason: string | null;
+  /** Kept back until the run completes. */
+  findings: FindingRecord[];
+  /** How many findings the researcher has already dealt with. */
+  reviewedFindings: number;
 }
+
+/** A researcher's decision about one column. Null means deliberately not mapped. */
+export interface MappingRecord {
+  datasetId: string;
+  version: number;
+  methodologyId: string;
+  column: string;
+  variable: string | null;
+}
+
+export interface PreparationRecord {
+  id: string;
+  datasetId: string;
+  version: number;
+  kind: PreparationKind;
+  description: string;
+  occurredAt: string;
+}
+
+export type ResearchSetRecord = ResearchSet & { datasetId: string; version: number };
 
 /** Set while simulated processing is running; see processing.ts. */
 interface Processing {
@@ -44,13 +76,16 @@ export interface MockDatabase {
   requirements: RequirementRecord[];
   datasets: Dataset[];
   datasetVersions: DatasetVersionRecord[];
+  mappings: MappingRecord[];
+  preparationLog: PreparationRecord[];
+  researchSets: ResearchSetRecord[];
   runs: RunRecord[];
   activity: Omit<ActivityEvent, "projectName">[];
 }
 
 /** Bump the suffix whenever the record shapes or sample data change. */
 const KEY_PREFIX = "trusample.mock.v";
-const STORAGE_KEY = `${KEY_PREFIX}3`;
+const STORAGE_KEY = `${KEY_PREFIX}5`;
 
 let cache: MockDatabase | null = null;
 
@@ -90,6 +125,9 @@ export function createEmptyDatabase(): MockDatabase {
     requirements: [],
     datasets: [],
     datasetVersions: [],
+    mappings: [],
+    preparationLog: [],
+    researchSets: [],
     runs: [],
     activity: [],
   };

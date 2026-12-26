@@ -6,12 +6,13 @@ import { cn } from "@/utils/cn";
 import { Button, IconButton } from "./button";
 import { InlineError } from "./states";
 
-type Placement = "center" | "left" | "right";
+type Placement = "center" | "left" | "right" | "rightWide";
 
 const placements: Record<Placement, string> = {
   center: "m-auto w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] rounded-xl",
   left: "mr-auto h-dvh max-h-dvh w-72 max-w-[85vw]",
   right: "ml-auto h-dvh max-h-dvh w-full max-w-lg",
+  rightWide: "ml-auto h-dvh max-h-dvh w-full max-w-4xl",
 };
 
 interface OverlayProps {
@@ -116,6 +117,8 @@ export function SidePanel({
 interface DetailPanelProps extends PanelProps {
   /** Actions that stay visible while the content scrolls. */
   footer?: ReactNode;
+  /** For tables that need more room. */
+  wide?: boolean;
 }
 
 /** Shows one record in full beside the list it came from. */
@@ -125,11 +128,17 @@ export function DetailPanel({
   title,
   description,
   footer,
+  wide,
   children,
 }: DetailPanelProps) {
   const titleId = useId();
   return (
-    <Overlay open={open} onClose={onClose} placement="right" labelledBy={titleId}>
+    <Overlay
+      open={open}
+      onClose={onClose}
+      placement={wide ? "rightWide" : "right"}
+      labelledBy={titleId}
+    >
       <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
         <div className="min-w-0">
           <h2 id={titleId} className="text-lg leading-snug font-bold break-words">

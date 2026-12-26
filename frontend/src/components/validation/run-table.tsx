@@ -28,10 +28,16 @@ function RunTitle({ run, showProject }: { run: ValidationRunSummary; showProject
 
 interface RunTableProps {
   runs: ValidationRunSummary[];
+  /** Describes the table for screen readers. */
+  caption?: string;
   showProject?: boolean;
 }
 
-export function RunTable({ runs, showProject = false }: RunTableProps) {
+export function RunTable({
+  runs,
+  caption = "Recent validation runs",
+  showProject = false,
+}: RunTableProps) {
   const columns: Column<ValidationRunSummary>[] = [
     {
       id: "run",
@@ -68,7 +74,7 @@ export function RunTable({ runs, showProject = false }: RunTableProps) {
   ];
   return (
     <DataTable
-      caption="Recent validation runs"
+      caption={caption}
       columns={columns}
       rows={runs}
       rowKey={(run) => run.id}

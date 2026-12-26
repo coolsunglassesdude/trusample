@@ -221,7 +221,11 @@ function AddRequirement({
             {...control}
             value={statement}
             maxLength={300}
-            placeholder="Example: 24 samples per treatment group"
+            placeholder={
+              kind === "required_variables"
+                ? "Example: Plot, nitrogen rate, grain yield"
+                : "Example: 24 samples per treatment group"
+            }
             onChange={(event) => setStatement(event.target.value)}
           />
         )}

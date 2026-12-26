@@ -48,9 +48,13 @@ export async function clearFiles(): Promise<void> {
   await run("readwrite", (store) => store.clear());
 }
 
+export function readStoredFile(key: string): Promise<Blob | undefined> {
+  return run<Blob | undefined>("readonly", (store) => store.get(key));
+}
+
 /** Sample records never had a file, so they download as a note that says so. */
 export async function getOriginalFile(key: string, filename: string) {
-  const file = await run<Blob | undefined>("readonly", (store) => store.get(key));
+  const file = await readStoredFile(key);
   if (file) return { filename, content: file };
   const note = `"${filename}" is part of TruSample's invented sample data. There is no original file.\n`;
   return {

@@ -11,10 +11,12 @@ import type {
   ProjectStatistics,
   ProjectSummary,
   RecentUpload,
+  ValidationRunDetails,
   ValidationRunSummary,
 } from "@/types";
 import { ServiceError } from "../errors";
 import type { DocumentRecord, MockDatabase, RunRecord } from "./database";
+import { countFindings, selectCheckResults } from "./progress";
 
 /** SIMULATED BACKEND. Every count is computed from stored records, never typed in. */
 
@@ -40,24 +42,41 @@ export function selectRuns(db: MockDatabase, projectId?: string): ValidationRunS
   return db.runs
     .filter((run) => !projectId || run.projectId === projectId)
     .sort(byNewest((run) => run.startedAt))
-    .map((run) => ({
-      id: run.id,
-      projectId: run.projectId,
-      projectName: requireProject(db, run.projectId).name,
-      experimentId: run.experimentId,
-      dataset: {
-        datasetId: run.datasetId,
-        name: db.datasets.find((item) => item.id === run.datasetId)?.name ?? "Unknown dataset",
-        version: run.datasetVersion,
-      },
-      methodology: toMethodologyRef(db.documents.find((item) => item.id === run.methodologyId)),
-      status: run.status,
-      startedAt: run.startedAt,
-      findingCounts: run.findingCounts,
-    }));
+    .map((run) => toRunSummary(db, run));
 }
 
-function toMethodologyRef(document: DocumentRecord | undefined): MethodologyRef | null {
+function toRunSummary(db: MockDatabase, run: RunRecord): ValidationRunSummary {
+  return {
+    id: run.id,
+    projectId: run.projectId,
+    projectName: requireProject(db, run.projectId).name,
+    experimentId: run.experimentId,
+    dataset: {
+      datasetId: run.datasetId,
+      name: db.datasets.find((item) => item.id === run.datasetId)?.name ?? "Unknown dataset",
+      version: run.datasetVersion,
+    },
+    methodology: toMethodologyRef(db.documents.find((item) => item.id === run.methodologyId)),
+    status: run.status,
+    startedAt: run.startedAt,
+    findingCounts: run.status === "completed" ? countFindings(run.findings) : null,
+  };
+}
+
+export function selectRunDetails(db: MockDatabase, runId: string): ValidationRunDetails {
+  const run = db.runs.find((item) => item.id === runId);
+  if (!run) throw new ServiceError("not_found", "This validation run does not exist.");
+  return {
+    ...toRunSummary(db, run),
+    type: run.type,
+    completedAt: run.completedAt,
+    failureReason: run.failureReason,
+    checks: selectCheckResults(run),
+    mappings: run.mappings,
+  };
+}
+
+export function toMethodologyRef(document: DocumentRecord | undefined): MethodologyRef | null {
   if (!document) return null;
   return {
     documentId: document.id,
@@ -75,7 +94,10 @@ function countOpenFindings(runs: RunRecord[]): number {
     const current = latest.get(run.datasetId);
     if (!current || run.startedAt > current.startedAt) latest.set(run.datasetId, run);
   }
-  return [...latest.values()].reduce((total, run) => total + run.openFindings, 0);
+  return [...latest.values()].reduce(
+    (total, run) => total + run.findings.length - run.reviewedFindings,
+    0,
+  );
 }
 
 export function selectStatistics(db: MockDatabase, projectId?: string): ProjectStatistics {

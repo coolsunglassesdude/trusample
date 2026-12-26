@@ -1,6 +1,8 @@
 import type {
   ActivityEvent,
   ActivityType,
+  DataRow,
+  DatasetOverview,
   DatasetVersionRef,
   DatasetVersionSummary,
   DocumentCategory,
@@ -18,7 +20,11 @@ import type {
   RequirementDecision,
   RequirementInput,
   ResearchDocument,
+  ValidationCheck,
+  ValidationRunDetails,
   ValidationRunSummary,
+  ValidationSetup,
+  ValidationType,
 } from "@/types";
 
 /**
@@ -30,6 +36,7 @@ export interface Services {
   projects: ProjectService;
   documents: DocumentService;
   datasets: DatasetService;
+  validation: ValidationService;
   activity: ActivityService;
 }
 
@@ -116,12 +123,50 @@ export interface DatasetUpload {
   file: File;
 }
 
+/** One dataset version, read against one methodology version. */
+export interface DatasetSelection {
+  datasetId: string;
+  version: number;
+  /** Null lets the backend choose the methodology that fits best. */
+  methodologyId: string | null;
+}
+
 export interface DatasetService {
   /** Every version of every dataset, newest upload first. */
   list(projectId: string): Promise<DatasetVersionSummary[]>;
   /** Resolves once the file is stored; processing continues afterwards. Never overwrites. */
   register(input: DatasetUpload, onProgress: ProgressListener): Promise<DatasetVersionRef>;
   downloadOriginal(datasetId: string, version: number): Promise<OriginalFile>;
+  getOverview(selection: DatasetSelection): Promise<DatasetOverview>;
+  /** Rows of the working copy, in file order. */
+  listRows(
+    datasetId: string,
+    version: number,
+    page: { page: number; pageSize: number },
+  ): Promise<Page<DataRow>>;
+  /** Records the researcher's choice. A null variable leaves the column unmapped. */
+  setMapping(
+    selection: DatasetSelection,
+    column: string,
+    variable: string | null,
+  ): Promise<DatasetOverview>;
+  /** Confirms every exact match at once. Uncertain matches are left for the researcher. */
+  confirmSuggestedMappings(selection: DatasetSelection): Promise<DatasetOverview>;
+  prepareResearchSet(selection: DatasetSelection): Promise<DatasetOverview>;
+}
+
+export interface ValidationRequest extends DatasetSelection {
+  type: ValidationType;
+  checks: ValidationCheck[];
+}
+
+export interface ValidationService {
+  getSetup(selection: DatasetSelection): Promise<ValidationSetup>;
+  /** Saves a new run and returns while it is still working. Never overwrites a run. */
+  start(request: ValidationRequest): Promise<ValidationRunDetails>;
+  getRun(runId: string): Promise<ValidationRunDetails>;
+  /** Newest first, including runs still in progress. */
+  listRuns(projectId: string): Promise<ValidationRunSummary[]>;
 }
 
 export interface ActivityQuery {

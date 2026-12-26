@@ -1,13 +1,22 @@
 import type {
   ActivityType,
+  CheckStatus,
+  ColumnType,
   DatasetStatus,
   DocumentCategory,
   DocumentStatus,
+  GeneralCheck,
+  MappingStatus,
+  PreparationKind,
   ProjectBrainStatus,
   ProjectStatus,
+  ReadinessStep,
   RequirementKind,
   RunStatus,
   Severity,
+  ValidationCheck,
+  ValidationEngine,
+  ValidationType,
 } from "@/types";
 
 export type Tone = "green" | "amber" | "red" | "blue" | "neutral";
@@ -63,6 +72,67 @@ export const datasetStatusLabels: Record<DatasetStatus, Label> = {
   processing: { label: "Processing", tone: "blue" },
   processed: { label: "Completed", tone: "green" },
   failed: { label: "Failed", tone: "red" },
+};
+
+export const columnTypeLabels: Record<ColumnType, string> = {
+  number: "Number",
+  date: "Date",
+  text: "Text",
+  mixed: "Mixed",
+  empty: "Empty",
+};
+
+export const mappingStatusLabels: Record<MappingStatus, Label> = {
+  confirmed: { label: "Confirmed", tone: "green" },
+  suggested: { label: "Suggested", tone: "blue" },
+  needs_review: { label: "Needs review", tone: "amber" },
+  unmapped: { label: "Unmapped", tone: "neutral" },
+};
+
+export const readinessLabels: Record<ReadinessStep, string> = {
+  inspection: "Dataset inspected",
+  mappings: "Column mappings confirmed",
+  preparation: "Preparation steps complete",
+  methodology: "Methodology available",
+  research_set: "Research Set prepared",
+};
+
+export const preparationKindLabels: Record<PreparationKind, string> = {
+  system: "Automatic",
+  researcher: "Researcher",
+  not_performed: "Not performed",
+};
+
+export const engineLabels: Record<ValidationEngine, string> = {
+  general: "General Data Validation",
+  methodology: "Methodology Reference Validation",
+};
+
+export const validationTypeLabels: Record<ValidationType, string> = {
+  both: "Both",
+  general: "General only",
+  methodology: "Methodology only",
+};
+
+const generalCheckLabels: Record<GeneralCheck, string> = {
+  missing_data: "Missing data",
+  duplicate_records: "Duplicate records",
+  types_formats: "Data types and formats",
+  range_logic: "Range and logical checks",
+  statistical_anomalies: "Statistical anomalies",
+  data_consistency: "Data consistency",
+};
+
+export const checkLabels: Record<ValidationCheck, string> = {
+  ...generalCheckLabels,
+  ...requirementKindLabels,
+};
+
+export const checkStatusLabels: Record<CheckStatus, string> = {
+  waiting: "Waiting",
+  running: "Running",
+  completed: "Completed",
+  not_completed: "Not completed",
 };
 
 export const severityLabels: Record<Severity, Label & { plural: string }> = {

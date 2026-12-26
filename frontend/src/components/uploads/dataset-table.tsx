@@ -11,7 +11,7 @@ import { SearchInput, Select } from "@/components/shared/form";
 import { EmptyState, InlineError } from "@/components/shared/states";
 import { useQueryParams } from "@/hooks/use-query-params";
 import { useSubmission } from "@/hooks/use-submission";
-import { projectScreenHref } from "@/navigation/routes";
+import { datasetHref } from "@/navigation/routes";
 import { services } from "@/services";
 import type { DatasetVersionSummary, Experiment } from "@/types";
 import { saveFile } from "@/utils/files";
@@ -193,12 +193,12 @@ function DatasetName({
   projectId: string;
   version: DatasetVersionSummary;
 }) {
-  const href = projectScreenHref(projectId, "datasets", version.datasetId);
+  const href = datasetHref(projectId, version.datasetId, version.version);
   return (
     <div className="min-w-36">
       {href ? (
         <Link
-          href={`${href}?version=${version.version}`}
+          href={href}
           className="font-bold hover:text-brand hover:underline"
         >
           {version.name}

@@ -2,10 +2,18 @@
 
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/shared/states";
-import { globalNav, projectNav, projectScreenHref, routes } from "@/navigation/routes";
+import {
+  datasetHref,
+  globalNav,
+  projectNav,
+  projectScreenHref,
+  type ProjectScreen,
+  routes,
+  validationHref,
+} from "@/navigation/routes";
 import { cn } from "@/utils/cn";
 import { useCurrentProject } from "./project-context";
 
@@ -63,6 +71,27 @@ function GlobalNavigation({ collapsed, onNavigate }: SidebarProps) {
   );
 }
 
+/**
+ * Moving between Dataset Overview and Validation keeps the dataset version being worked on.
+ * The link for the current screen stays plain, so it leads back to the screen's start.
+ */
+function useScreenHref(projectId: string) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [, , , segment, openDataset] = pathname.split("/");
+  const version = params.get("version") ?? undefined;
+  return (screen: ProjectScreen): string | null => {
+    if (screen === "validation" && segment === "datasets" && openDataset) {
+      return validationHref(projectId, decodeURIComponent(openDataset), version);
+    }
+    const chosen = params.get("dataset");
+    if (screen === "datasets" && segment === "validation" && chosen) {
+      return datasetHref(projectId, chosen, version);
+    }
+    return projectScreenHref(projectId, screen);
+  };
+}
+
 function ProjectNavigation({
   projectId,
   collapsed,
@@ -70,6 +99,7 @@ function ProjectNavigation({
 }: SidebarProps & { projectId: string }) {
   const pathname = usePathname();
   const { project } = useCurrentProject();
+  const screenHref = useScreenHref(projectId);
   return (
     <>
       <Link
@@ -102,10 +132,9 @@ function ProjectNavigation({
       <nav aria-label="Project">
         <ul className={cn("space-y-0.5", collapsed && "mt-2 border-t border-line pt-2")}>
           {projectNav.map((item) => {
-            const href = projectScreenHref(projectId, item.screen);
+            const href = screenHref(item.screen);
             if (!href) return <UnbuiltItem key={item.screen} {...item} collapsed={collapsed} />;
-            const active =
-              item.screen === "overview" ? pathname === href : pathname.startsWith(href);
+            const active = (pathname.split("/")[3] ?? "") === item.segment;
             return (
               <NavLink
                 key={item.screen}

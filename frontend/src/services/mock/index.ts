@@ -17,6 +17,7 @@ import {
 } from "./queries";
 import { createId, requireName, withActivity } from "./records";
 import { createSampleDatabase } from "./sample-data";
+import { mockValidation } from "./validation";
 
 /** SIMULATED BACKEND. Implements `Services` in the browser until FastAPI is connected. */
 
@@ -127,6 +128,7 @@ export const mockServices: Services = {
 
   documents: mockDocuments,
   datasets: mockDatasets,
+  validation: mockValidation,
 
   activity: {
     list: ({ projectId, type, page, pageSize }) =>

@@ -23,6 +23,9 @@ The backend is not connected yet. All projects, files and findings are invented 
 your browser. Use **Sample data** in the top bar to restore the samples, clear everything to see the
 first-time experience, or make requests fail to check error states.
 
+Validation works on the sample datasets only. CSV files you upload can be inspected and mapped, but
+checking them needs the Python backend.
+
 ## Structure
 
 ```text
