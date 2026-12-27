@@ -22,9 +22,9 @@ export function SignInScreen() {
       description="Open your projects, datasets and validation history."
       footer={
         <>
-          New to TruSample?{" "}
+          Don&apos;t have an account?{" "}
           <Link href={routes.signUp} className="font-semibold text-brand hover:underline">
-            Create an account
+            Sign up
           </Link>
         </>
       }

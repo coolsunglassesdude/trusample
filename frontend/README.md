@@ -7,7 +7,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000 for the landing page, or http://localhost:3000/dashboard for the app.
 
 | Command | Purpose |
 | --- | --- |
@@ -16,6 +16,12 @@ Open http://localhost:3000.
 | `npm start` | Serve the production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript |
+
+## Landing page
+
+`/` shows the landing page from `src/components/landing/`. The picture in the hero copies values from
+the sample dataset "Grain Yield by Plot" v2. Its motion is in `landing.css`; the page is complete
+without scripts and with reduced motion.
 
 ## Sample data
 
@@ -36,7 +42,7 @@ without signing in.
 
 ```text
 src/
-  app/          Routes: (app) holds the product, (auth) the account screens
+  app/          Routes: page.tsx is the landing page, (app) holds the product, (auth) the account screens
   assets/       Logo files, cropped from the original without other changes
   components/   shared/ holds the design system; other folders follow the product areas
   hooks/        Data loading, form submission, URL filters, stored preferences

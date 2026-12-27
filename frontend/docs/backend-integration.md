@@ -88,7 +88,8 @@ should also check that the content matches the extension, which the frontend doe
 
 The Sign In, Sign Up, Forgot Password and Email Verification screens exist, but **authentication is
 not operational**. `src/services/mock/auth.ts` refuses every request, keeps nothing and sends no
-email. The nine app screens stay open to everyone and do not link to the account screens.
+email. The nine app screens stay open to everyone and do not link to the account screens. The
+landing page at `/` does.
 
 To connect it, implement `AuthService` and set `available` to `true`. The notice on the account
 screens then disappears.
@@ -101,6 +102,15 @@ Still to build with the backend:
 - Sessions, sign-out, protecting the app screens, and a link to `/sign-in` when a request fails
   with `unauthenticated`.
 - The final password rule. The frontend asks for at least 8 characters for now.
+
+## Landing page
+
+The landing page says what does not work yet. Update these texts when the backend supplies it:
+
+- the note below the buttons in `src/components/landing/hero.tsx`
+- each `preview` text in `src/components/landing/faq.tsx`
+- Documentation, Support, Privacy Policy and Terms of Service in
+  `src/components/landing/landing-footer.tsx`, which show as "Coming soon" until they have an `href`
 
 ## Decided
 

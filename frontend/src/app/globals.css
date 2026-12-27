@@ -6,6 +6,8 @@
   --color-brand-accent: #15803d;
   --color-brand-soft: #dcfce7;
   --color-brand-tint: #f0fdf4;
+  /* Decoration on the landing page only. Too light for text on white. */
+  --color-mint: #6ee7b7;
 
   --color-ink: #1f2937;
   --color-muted: #6b7280;

@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/utils/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
-type Size = "sm" | "md";
+type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
   primary: "bg-brand text-white shadow-xs hover:bg-brand-accent",
@@ -16,6 +16,7 @@ const variants: Record<Variant, string> = {
 const sizes: Record<Size, string> = {
   sm: "h-8 gap-1.5 px-3 text-[13px]",
   md: "h-10 gap-2 px-4 text-sm",
+  lg: "h-12 gap-2 px-6 text-base",
 };
 
 function buttonClass(variant: Variant, size: Size, className?: string) {

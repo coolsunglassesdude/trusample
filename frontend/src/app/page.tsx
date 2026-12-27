@@ -1,6 +1,10 @@
-import { redirect } from "next/navigation";
-import { routes } from "@/navigation/routes";
+import type { Metadata } from "next";
+import { LandingPage } from "@/components/landing/landing-page";
+
+export const metadata: Metadata = {
+  title: { absolute: "TruSample | Reliable research begins with reliable data" },
+};
 
 export default function HomePage() {
-  redirect(routes.dashboard);
+  return <LandingPage />;
 }

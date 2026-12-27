@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 export const routes = {
+  home: "/",
   dashboard: "/dashboard",
   projects: "/projects",
   activity: "/activity",
