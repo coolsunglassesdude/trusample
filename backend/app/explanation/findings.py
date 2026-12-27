@@ -248,6 +248,8 @@ class FindingExplanationService:
         while views:
             group = views[:FINDINGS_PER_REQUEST]
             views = views[FINDINGS_PER_REQUEST:]
+            if not self._waiting(batch_id):
+                return  # the project was deleted, so send nothing more to Claude
             # Ends the transaction, so that none is open while Claude answers.
             self._session.commit()
             try:

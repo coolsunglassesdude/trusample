@@ -41,6 +41,7 @@ from app.explanation.findings import register_explanation_jobs
 from app.ingestion.storage import LocalOriginalStorage
 from app.jobs.queue import JobQueue
 from app.jobs.worker import JobWorker
+from app.project_brain.deletion import register_project_jobs
 from app.project_brain.errors import BrainError
 from app.reports.service import register_report_jobs
 
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.storage = LocalOriginalStorage(settings.storage_dir)
     app.state.claude = ClaudeClient(settings)
     app.state.jobs = JobQueue()
+    register_project_jobs(app.state.jobs, app.state.storage)
     register_document_jobs(app.state.jobs, app.state.storage, settings)
     register_dataset_jobs(app.state.jobs, app.state.storage, settings)
     register_run_jobs(app.state.jobs, app.state.storage, settings)

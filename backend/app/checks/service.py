@@ -44,6 +44,7 @@ from app.database.models import (
     run_code,
     utc_now,
 )
+from app.database.numbers import next_number
 from app.dataset.research_set import PassageView, ResearchSetService, search_terms
 from app.dataset.variable_mapping import MethodologyChoice, VariableMappingService
 from app.dataset.versions import DataRow, DatasetVersionService, VersionView
@@ -224,12 +225,9 @@ class DatasetRunService:
                 "run_active", "This dataset version is already being validated."
             )
         chosen = setup.choice.methodology if uses_methodology else None
-        last = self._session.scalar(
-            select(DatasetRun.number).order_by(DatasetRun.number.desc()).limit(1)
-        )
         run = DatasetRun(
             id=uuid.uuid4(),
-            number=(last or 0) + 1,
+            number=next_number(self._session, DatasetRun),
             project_id=view.dataset.project_id,
             version_id=view.version.id,
             document_id=chosen and chosen.document_id,

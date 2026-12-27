@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import BinaryIO
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, defer
 
 from app.activity.log import record_activity
@@ -29,6 +29,7 @@ from app.database.models import (
     run_code,
     utc_now,
 )
+from app.database.numbers import next_number
 from app.dataset.versions import DatasetVersionService
 from app.explanation.findings import FindingExplanationService
 from app.ingestion.storage import OriginalStorage
@@ -157,7 +158,7 @@ class ReportService:
             raise ConflictError(
                 "report_in_progress", "This report is already being generated."
             )
-        number = (self._session.scalar(select(func.max(Report.number))) or 0) + 1
+        number = next_number(self._session, Report)
         version = max((version for version, _ in earlier), default=0) + 1
         now = utc_now()
         content = write_content(

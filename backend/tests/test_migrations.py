@@ -498,6 +498,26 @@ def test_accounts_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     engine.dispose()
 
 
+def test_retired_numbers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'numbers.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0019")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        _add_old_project(session)
+        session.commit()
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0020")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    assert new_rows == rows | {"retired_numbers": []}
+    command.downgrade(config, "0019")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()
+
+
 def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'devices.db').as_posix()}"
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)

@@ -239,7 +239,7 @@ first endpoints, under `/api/projects`, keep working as before.
 | (not in the frontend yet) | `POST /auth/sign-out`, `/auth/confirm-email`, `/auth/reset-password` |
 | `dashboard.getOverview` | `GET /dashboard` |
 | `projects.list`, `create` | `GET`, `POST /projects` |
-| `projects.get`, `update` | `GET`, `PUT /projects/{id}` |
+| `projects.get`, `update`, `remove` | `GET`, `PUT`, `DELETE /projects/{id}` |
 | `projects.getOverview` | `GET /projects/{id}/overview` |
 | `projects.listExperiments`, `addExperiment` | `GET`, `POST /projects/{id}/experiments` |
 | `activity.list` | `GET /activity?projectId=&type=&page=&pageSize=` |
@@ -397,7 +397,8 @@ uses the same key, client and reliability checks as the first endpoints.
   the report. Later reviews, explanations and new names never change it.
 - A background job prints the saved content with `pdf.py` and stores the file under
   `<project>/reports/` beside the original files. Downloads send that file.
-- Repeating a report adds a version. Versions count per run and type, and none is deleted.
+- Repeating a report adds a version. Versions count per run and type. A report is only
+  deleted together with its project.
 - Reports with explanations use the newest version of each, and need at least one.
 - At most 500 row numbers are listed per finding. Times are in UTC.
 - The font covers Western European letters, Greek and common symbols. Other characters are
@@ -434,6 +435,19 @@ uses the same key, client and reliability checks as the first endpoints.
   that is missing or without https.
 - Behind a proxy, start uvicorn with `--forwarded-allow-ips` and the proxy's address.
   Otherwise everyone seems to come from the same place.
+
+## How a project is deleted
+
+`DELETE /api/v1/projects/{id}` deletes a project with everything in it, and can't be undone
+(`project_brain/deletion.py`). Single runs and activity can't be deleted.
+
+- All records go in one transaction. The tables are found by following foreign keys that
+  are never empty, so a new table is included by itself.
+- A background job then deletes the project's folder in the storage directory. Keep every
+  file of a project in that folder.
+- `retired_numbers` remembers the highest run and report numbers that were deleted, because
+  a downloaded PDF may still name them. Get new numbers from `database/numbers.py`.
+- A job that is still working on the project finds nothing to save its result to.
 
 ## How background jobs work
 

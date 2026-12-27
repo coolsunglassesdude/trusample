@@ -1010,6 +1010,15 @@ class Report(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class RetiredNumber(Base):
+    """The highest number that a deleted run or report had. See ``numbers.py``."""
+
+    __tablename__ = "retired_numbers"
+
+    table_name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    highest: Mapped[int]
+
+
 class ActivityType(str, enum.Enum):
     PROJECT_CREATED = "project_created"
     PROJECT_UPDATED = "project_updated"

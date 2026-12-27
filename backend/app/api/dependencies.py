@@ -25,6 +25,7 @@ from app.explanation.findings import FindingExplanationService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
 from app.issues.service import IssueReportService
+from app.project_brain.deletion import ProjectDeletionService
 from app.project_brain.errors import NotFoundError
 from app.project_brain.experiments import ExperimentService
 from app.project_brain.methodology import MethodologyService
@@ -152,6 +153,12 @@ def get_ingestion_service(
 
 def get_project_service(session: SessionDep) -> ProjectService:
     return ProjectService(session)
+
+
+def get_project_deletion_service(
+    request: Request, session: SessionDep
+) -> ProjectDeletionService:
+    return ProjectDeletionService(session, request.app.state.jobs)
 
 
 def get_experiment_service(session: SessionDep) -> ExperimentService:
@@ -299,6 +306,9 @@ ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
 OwnProject = Annotated[uuid.UUID, Depends(require_own_project)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ProjectDep = Annotated[ProjectService, Depends(get_project_service)]
+ProjectDeletionDep = Annotated[
+    ProjectDeletionService, Depends(get_project_deletion_service)
+]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
 MethodologyDep = Annotated[MethodologyService, Depends(get_methodology_service)]
 ResearchDep = Annotated[ResearchService, Depends(get_research_service)]

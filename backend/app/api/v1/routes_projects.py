@@ -6,6 +6,7 @@ from app.api.dependencies import (
     CurrentUserId,
     ExperimentDep,
     OwnProject,
+    ProjectDeletionDep,
     ProjectDep,
     WorkspaceDep,
 )
@@ -45,6 +46,12 @@ def update_project(
     body: ProjectInput,
 ):
     return projects.update(project_id, **dict(body), user_id=user_id)
+
+
+@router.delete("/{project_id}", status_code=204)
+def delete_project(project_id: OwnProject, deletion: ProjectDeletionDep) -> None:
+    """With everything in it, including its original files. This can't be undone."""
+    deletion.delete(project_id)
 
 
 @router.get("/{project_id}/overview")
