@@ -5,6 +5,7 @@ import { Logo } from "@/components/shared/logo";
 import { SeverityBadge } from "@/components/shared/severity";
 import { projectNav } from "@/navigation/routes";
 import { cn } from "@/utils/cn";
+import { pluralize } from "@/utils/format";
 import { checkLabels } from "@/utils/labels";
 import type { ValidationCheck } from "@/types";
 import { delay } from "./delay";
@@ -195,7 +196,7 @@ function Checks() {
                   </span>
                   <span className="landing-status-after" style={done}>
                     <StatusBadge tone={findings ? "amber" : "green"}>
-                      {findings === 1 ? "1 finding" : `${findings} findings`}
+                      {pluralize(findings, "finding")}
                     </StatusBadge>
                   </span>
                 </span>

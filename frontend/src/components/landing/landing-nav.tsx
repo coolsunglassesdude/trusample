@@ -47,7 +47,7 @@ export function LandingNav() {
           <Logo className="h-9" />
         </Link>
 
-        <nav aria-label="Main" className="hidden items-center gap-8 lg:flex">
+        <nav aria-label="Main" className="hidden lg:block">
           <ul className="flex items-center gap-8">
             {sectionLinks.map(({ id, label }) => (
               <li key={id}>

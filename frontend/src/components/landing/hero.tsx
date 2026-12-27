@@ -39,7 +39,7 @@ export function Hero() {
             aria-hidden
             className="absolute -inset-x-24 -inset-y-28 bg-[radial-gradient(closest-side,var(--color-brand-soft),transparent)]"
           />
-          <Orbits className="absolute top-1/2 left-1/2 w-full max-w-none -translate-x-1/2 -translate-y-1/2 text-mint/60 lg:w-[128%]" />
+          <Orbits className="absolute top-1/2 left-1/2 w-full -translate-x-1/2 -translate-y-1/2 text-mint/60 lg:w-[128%]" />
           <DashboardMockup />
         </div>
       </div>

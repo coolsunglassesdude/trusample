@@ -105,11 +105,9 @@ Still to build with the backend:
 
 ## Landing page
 
-Some landing page texts say what does not work yet. Update them when the backend supplies it:
-
-- each `preview` text in `src/components/landing/faq.tsx`
-- Documentation, Support, Privacy Policy and Terms of Service in
-  `src/components/landing/landing-footer.tsx`, which show as "Coming soon" until they have an `href`
+The landing page describes the intended product, including parts that need the backend. Documentation,
+Support, Privacy Policy and Terms of Service in `src/components/landing/landing-footer.tsx` show as
+"Coming soon" until they have an `href`.
 
 ## Decided
 

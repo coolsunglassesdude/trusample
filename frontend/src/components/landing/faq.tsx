@@ -16,8 +16,6 @@ function listFormats(kind: UploadKind): string {
 interface Question {
   question: string;
   answer: string;
-  /** What does not work yet. Remove each one when the backend supplies it. */
-  preview?: string;
 }
 
 const questions: Question[] = [
@@ -34,8 +32,6 @@ const questions: Question[] = [
   {
     question: "What file formats does TruSample support?",
     answer: `Datasets can be ${listFormats("dataset")} files. Methodology documents can be ${listFormats("methodology")} files. Each file can be up to ${MAX_FILE_MB} MB.`,
-    preview:
-      "Uploaded files stay in your browser. CSV files up to 5 MB can be opened and inspected column by column. The contents of XLSX files and documents are not read yet.",
   },
   {
     question: "Does TruSample automatically modify my research data?",
@@ -46,8 +42,6 @@ const questions: Question[] = [
     question: "How does AI help explain data quality issues?",
     answer:
       "The checks find the issues, and AI only explains them. After a validation run, you choose what to have explained. Each explanation covers why the finding matters, possible causes, what to investigate, and its own limitations. Causes are offered as possibilities, not conclusions.",
-    preview:
-      "No AI model is connected yet. The explanations you see are prewritten samples that show the format.",
   },
 ];
 
@@ -115,14 +109,7 @@ function FaqItem({ id, item, open, onToggle }: FaqItemProps) {
         )}
       >
         <div className="overflow-hidden">
-          <div className="max-w-3xl space-y-3 pb-7 text-base text-pretty text-muted">
-            <p>{item.answer}</p>
-            {item.preview && (
-              <p className="border-l-2 border-mint pl-4">
-                <strong className="font-bold text-ink">In this preview:</strong> {item.preview}
-              </p>
-            )}
-          </div>
+          <p className="max-w-3xl pb-7 text-base text-pretty text-muted">{item.answer}</p>
         </div>
       </div>
     </div>
