@@ -8,3 +8,6 @@ psycopg[binary]>=3.2,<4
 openpyxl>=3.1,<4
 # openpyxl uses defusedxml automatically to block XML entity-expansion attacks.
 defusedxml>=0.7.1
+pypdf>=7.4,<8
+# Lets pypdf read protected PDFs that open without a password.
+cryptography>=44

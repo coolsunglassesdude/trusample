@@ -3,11 +3,16 @@
 import uuid
 from collections.abc import Iterable, Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from app.database.models import Project, ProjectFile, ProjectMember
+from app.database.models import (
+    DocumentPassage,
+    Project,
+    ProjectFile,
+    ProjectMember,
+)
 
 _VERSION_ATTEMPTS = 5
 
@@ -97,3 +102,56 @@ class FileRepository:
     def save(self, record: ProjectFile) -> None:
         self._session.add(record)
         self._session.commit()
+
+    def save_with_passages(
+        self, record: ProjectFile, passages: Sequence[dict]
+    ) -> None:
+        """Save the record and replace its passages, all together or not at all."""
+        try:
+            self._session.add(record)
+            self._session.execute(
+                delete(DocumentPassage).where(DocumentPassage.file_id == record.id)
+            )
+            if passages:
+                self._session.execute(
+                    insert(DocumentPassage),
+                    [
+                        {
+                            "id": uuid.uuid4(),
+                            "file_id": record.id,
+                            "file_version": record.version,
+                            "position": position,
+                            **passage,
+                        }
+                        for position, passage in enumerate(passages, start=1)
+                    ],
+                )
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            raise
+
+    def passages(
+        self, file_id: uuid.UUID, *, limit: int, offset: int
+    ) -> tuple[Sequence[DocumentPassage], int]:
+        """Return some passages in document order, and the total number."""
+        in_file = DocumentPassage.file_id == file_id
+        found = self._session.scalars(
+            select(DocumentPassage)
+            .where(in_file)
+            .order_by(DocumentPassage.position)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        total = self._session.scalar(
+            select(func.count()).select_from(DocumentPassage).where(in_file)
+        )
+        return found, total or 0
+
+    def ids_of_type(self, file_types: Iterable[str]) -> Sequence[uuid.UUID]:
+        """Files of these types in every project. For maintenance commands only."""
+        return self._session.scalars(
+            select(ProjectFile.id)
+            .where(ProjectFile.file_type.in_(set(file_types)))
+            .order_by(ProjectFile.uploaded_at, ProjectFile.id)
+        ).all()

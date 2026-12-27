@@ -111,12 +111,37 @@ class ProjectFile(Base):
         _string_enum(ProcessingStatus), default=ProcessingStatus.UPLOADED
     )
     processing_error: Mapped[str | None] = mapped_column(String(255))
+    processing_error_code: Mapped[str | None] = mapped_column(String(64))
     parse_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
     uploaded_by: Mapped[str] = mapped_column(String(255))
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+
+
+class DocumentPassage(Base):
+    """Part of a document's extracted text, and where it was found.
+
+    Derived from the original, so it can be deleted and rebuilt at any time.
+    """
+
+    __tablename__ = "document_passages"
+    __table_args__ = (
+        UniqueConstraint(
+            "file_id", "position", name="uq_document_passages_position"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_files.id"))
+    file_version: Mapped[int]
+    position: Mapped[int]  # order in the document, from 1
+    # Counted from the start of the PDF; may differ from the printed page number.
+    page: Mapped[int | None]
+    line: Mapped[int | None]  # first line, for plain text files
+    section: Mapped[str | None] = mapped_column(String(500))  # nearest heading
+    text: Mapped[str] = mapped_column(Text)
 
 
 class Experiment(Base):

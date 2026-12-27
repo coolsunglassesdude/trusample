@@ -6,26 +6,22 @@ copies belong to the later dataset-preparation component.
 """
 
 import csv
-import io
 from collections.abc import Iterator
 from typing import BinaryIO, Callable
 
 from openpyxl import load_workbook
 
+from app.config import Settings
+from app.ingestion.docx_text import extract_docx
 from app.ingestion.errors import ParseError
-from app.ingestion.text import detect_encoding
+from app.ingestion.passages import ExtractedDocument, extract_txt
+from app.ingestion.pdf_text import extract_pdf
+from app.ingestion.text import open_text
 
 _EXCEL_MAX_ROWS = 1_048_576
 
 Parser = Callable[[BinaryIO], dict]
-
-
-def _text_reader(stream: BinaryIO) -> tuple[io.TextIOWrapper, str]:
-    encoding = detect_encoding(stream)
-    if encoding is None:
-        raise ParseError("The text encoding could not be recognised.")
-    stream.seek(0)
-    return io.TextIOWrapper(stream, encoding=encoding, newline=""), encoding
+Extractor = Callable[[BinaryIO, Settings], ExtractedDocument]
 
 
 def open_csv(
@@ -36,7 +32,7 @@ def open_csv(
     The delimiter is judged from the header, since title lines above it may not
     contain one.
     """
-    text, encoding = _text_reader(stream)
+    text, encoding = open_text(stream)
     lines = (line for n, line in enumerate(text, 1) if n >= header_row and line.strip())
     delimiter = max(",;\t|", key=next(lines, "").count)  # ties resolve to the comma
     text.seek(0)
@@ -72,12 +68,12 @@ def parse_xlsx(stream: BinaryIO) -> dict:
     return {"sheets": sheets}
 
 
-def parse_txt(stream: BinaryIO) -> dict:
-    text, encoding = _text_reader(stream)
-    characters = 0
-    while chunk := text.read(1024 * 1024):
-        characters += len(chunk)
-    return {"encoding": encoding, "character_count": characters}
+# Data files are only described here; their columns are read by app/dataset.
+PARSERS: dict[str, Parser] = {"csv": parse_csv, "xlsx": parse_xlsx}
 
-
-PARSERS: dict[str, Parser] = {"csv": parse_csv, "xlsx": parse_xlsx, "txt": parse_txt}
+# Documents also give passages of text, which are saved.
+EXTRACTORS: dict[str, Extractor] = {
+    "pdf": extract_pdf,
+    "docx": extract_docx,
+    "txt": extract_txt,
+}

@@ -1,8 +1,8 @@
 # TruSample backend
 
 FastAPI service. Implements file integration, the common ingestion pipeline,
-Project Brain (experimental methodology and research context), and dataset inspection
-and column mapping.
+document text extraction, Project Brain (experimental methodology and research context),
+and dataset inspection and column mapping.
 
 ## Run locally (PowerShell, from `backend/`)
 
@@ -38,6 +38,36 @@ validates it, stores the original, records it, and runs the matching parser.
 - Uploading the same file again adds a new version. Earlier versions are kept.
 - `completed` means the file could be read. It says nothing about data quality.
 - To add a source, build an `IncomingFile`. To add a format, see `ingestion/file_types.py`.
+
+## How document text extraction works
+
+Uploading a PDF, Word (.docx) or text file also extracts its text into passages, which
+`GET /api/projects/{project_id}/files/{file_id}/passages` returns in order.
+
+- A passage belongs to one exact file version. It has the nearest heading, and a PDF page
+  or a text file line. Word files have no fixed pages.
+- `page` counts from the start of the PDF. It often differs from the printed number.
+- Passages are derived. `python -m app.rebuild_passages` recreates them from the originals,
+  and is needed once for text files uploaded before passages existed.
+- If nothing could be read, the file is `failed` and `processing_error_code` says why:
+  `password_protected`, `scanned_document`, `empty_document`, `document_too_large` or
+  `file_unreadable`. The original is kept.
+- If only part could be read, the file is `completed` and `issues` says what is missing and
+  on which PDF pages. Always show these to the researcher.
+- Documents over `TRUSAMPLE_MAX_DOCUMENT_PAGES` or `TRUSAMPLE_MAX_DOCUMENT_CHARACTERS` are
+  refused as a whole, never cut short.
+- Extraction never creates methodology requirements.
+
+Known limits. Do not claim that every scientific PDF is read reliably:
+
+- **Two-column PDFs have not been validated.** Their columns may be mixed together, and
+  nothing warns about it.
+- PDF tables lose their columns. Headings in PDFs and text files are a best guess.
+- Raised text in PDFs and Word files is written as `10^3`. Detecting it in PDFs relies on
+  text size and height, and has only been tested on generated files.
+- Text inside images is not read (no OCR). Word equations, headers, footers and comments
+  are not read, but are flagged. Automatic list numbers in Word are missing.
+- Extraction runs during the upload and has no time limit.
 
 ## How methodology works
 

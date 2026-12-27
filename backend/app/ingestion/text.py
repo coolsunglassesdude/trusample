@@ -1,8 +1,11 @@
 """Text encoding detection shared by validation and parsing."""
 
 import codecs
+import io
 import re
 from typing import BinaryIO
+
+from app.ingestion.errors import ParseError
 
 _CHUNK = 1024 * 1024
 # Control characters that do not occur in real text files. Tab, newlines, form
@@ -22,6 +25,15 @@ def detect_encoding(stream: BinaryIO) -> str | None:
     else:
         candidates = ["utf-8-sig", "cp1252"]
     return next((c for c in candidates if _decodes(stream, c)), None)
+
+
+def open_text(stream: BinaryIO) -> tuple[io.TextIOWrapper, str]:
+    """Return a reader that keeps the original line endings, and the encoding."""
+    encoding = detect_encoding(stream)
+    if encoding is None:
+        raise ParseError("The text encoding could not be recognised.")
+    stream.seek(0)
+    return io.TextIOWrapper(stream, encoding=encoding, newline=""), encoding
 
 
 def _decodes(stream: BinaryIO, encoding: str) -> bool:

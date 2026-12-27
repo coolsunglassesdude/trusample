@@ -68,7 +68,7 @@ def test_mixed_batch_keeps_valid_files(env):
 @pytest.mark.parametrize(
     "name, content, mime, code",
     [
-        ("scan.pdf", b"%PDF-1.7", "application/pdf", "unsupported_file_type"),
+        ("scan.png", b"\x89PNG", "image/png", "unsupported_file_type"),
         ("old.xls", b"\xd0\xcf\x11\xe0", "application/vnd.ms-excel", "unsupported_file_type"),
         ("data.csv.exe", b"MZ", "text/csv", "unsupported_file_type"),
         ("data", CSV, "text/csv", "unsupported_file_type"),

@@ -12,7 +12,7 @@ from app.database.repositories import FileRepository
 from app.ingestion import service as service_module
 from app.ingestion.errors import IngestionError, ParseError
 from app.ingestion.incoming import IncomingFile
-from app.ingestion.parsers import parse_csv, parse_txt, parse_xlsx
+from app.ingestion.parsers import parse_csv, parse_xlsx
 from app.ingestion.service import IngestionService
 from app.ingestion.storage import LocalOriginalStorage
 from app.ingestion.validation import validate
@@ -155,11 +155,10 @@ def test_malformed_csv_raises():
         parse_csv(io.BytesIO(b'a,b\n"open,2\n'))
 
 
-def test_xlsx_and_txt_summaries(xlsx_bytes):
+def test_xlsx_summary(xlsx_bytes):
     assert parse_xlsx(io.BytesIO(xlsx_bytes)) == {
         "sheets": [{"name": "Heights", "row_count_including_header": 3}]
     }
-    assert parse_txt(io.BytesIO("21 °C".encode()))["character_count"] == 5
 
 
 def test_xlsx_entity_expansion_is_blocked(xlsx_bytes):

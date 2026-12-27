@@ -5,7 +5,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import inspect, select, text
+from sqlalchemy import insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -39,8 +39,9 @@ def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
         project = Project(name="Existing")
         session.add(project)
         session.flush()
-        session.add(
-            ProjectFile(
+        # Not session.add: that would also write columns added by later migrations.
+        session.execute(
+            insert(ProjectFile).values(
                 project_id=project.id,
                 original_filename="a.csv",
                 source_type=SourceType.LOCAL_UPLOAD,
@@ -57,7 +58,8 @@ def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
 
     command.upgrade(config, "head")
     with Session(engine) as session:
-        assert session.scalars(select(ProjectFile)).one().storage_key == "key"
+        file = session.scalars(select(ProjectFile)).one()
+        assert (file.storage_key, file.processing_error_code) == ("key", None)
     engine.dispose()
 
 

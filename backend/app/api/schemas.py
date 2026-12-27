@@ -31,6 +31,7 @@ class FileRecord(BaseModel):
     version: int
     processing_status: ProcessingStatus
     processing_error: str | None
+    processing_error_code: str | None
     parse_summary: dict | None
     uploaded_by: str
     uploaded_at: UtcDatetime
@@ -38,6 +39,36 @@ class FileRecord(BaseModel):
 
 class FileList(BaseModel):
     files: list[FileRecord]
+    total: int
+
+
+class PassageRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    position: int
+    page: int | None  # counted from the start of the PDF, not the printed number
+    line: int | None
+    section: str | None
+    text: str
+
+
+class DocumentIssue(BaseModel):
+    code: str
+    message: str
+    pages: list[int] | None
+
+
+class PassageList(BaseModel):
+    file_id: uuid.UUID
+    file_version: int
+    processing_status: ProcessingStatus
+    processing_error: str | None
+    processing_error_code: str | None
+    # None if the text has not been extracted.
+    extraction_version: int | None
+    issues: list[DocumentIssue]
+    passages: list[PassageRecord]
     total: int
 
 

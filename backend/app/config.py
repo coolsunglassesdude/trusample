@@ -23,11 +23,23 @@ class Settings(BaseSettings):
     max_file_size_bytes: int = Field(default=50 * MB, gt=0)
     max_request_size_bytes: int = Field(default=200 * MB, gt=0)
     max_files_per_request: int = Field(default=20, gt=0)
-    # An .xlsx is a zip archive; this stops small files that expand enormously.
+    # .xlsx and .docx files are zip archives; this stops small files that expand
+    # enormously.
     max_xlsx_uncompressed_bytes: int = Field(default=300 * MB, gt=0)
 
     # Dataset inspection runs during the request, so this limits how long it takes.
     max_dataset_cells: int = Field(default=1_000_000, gt=0)
 
-    allowed_file_types: list[Literal["csv", "xlsx", "txt"]] = ["csv", "xlsx", "txt"]
+    # Document text is extracted during the upload. Larger documents are refused as a
+    # whole, never cut short.
+    max_document_pages: int = Field(default=1000, gt=0)
+    max_document_characters: int = Field(default=5_000_000, gt=0)
+
+    allowed_file_types: list[Literal["csv", "xlsx", "txt", "pdf", "docx"]] = [
+        "csv",
+        "xlsx",
+        "txt",
+        "pdf",
+        "docx",
+    ]
     cors_origins: list[str] = []
