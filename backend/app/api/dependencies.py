@@ -18,6 +18,7 @@ from app.dataset.service import DatasetService
 from app.dataset.variable_mapping import VariableMappingService
 from app.dataset.versions import DatasetVersionService
 from app.documents.service import DocumentService
+from app.explanation.findings import FindingExplanationService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
 from app.issues.service import IssueReportService
@@ -212,6 +213,18 @@ def get_dataset_run_service(
     )
 
 
+def get_finding_explanation_service(
+    request: Request,
+    session: SessionDep,
+    runs: Annotated[DatasetRunService, Depends(get_dataset_run_service)],
+    research_sets: ResearchSetDep,
+) -> FindingExplanationService:
+    state = request.app.state
+    return FindingExplanationService(
+        session, runs, research_sets, state.jobs, state.claude
+    )
+
+
 def get_document_service(
     request: Request, settings: SettingsDep, session: SessionDep
 ) -> DocumentService:
@@ -241,5 +254,8 @@ DatasetOverviewDep = Annotated[
     DatasetOverviewService, Depends(get_dataset_overview_service)
 ]
 DatasetRunDep = Annotated[DatasetRunService, Depends(get_dataset_run_service)]
+FindingExplanationDep = Annotated[
+    FindingExplanationService, Depends(get_finding_explanation_service)
+]
 DocumentDep = Annotated[DocumentService, Depends(get_document_service)]
 WorkspaceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]

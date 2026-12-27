@@ -193,6 +193,8 @@ backend code, such as the explanation engine.
 
 ## How explanations work
 
+This is about the first endpoints. For `/api/v1`, see "Explanations of findings".
+
 `POST .../validation-runs/{run_id}/explain` asks Claude to explain up to 10 issues of the
 consolidated report; `GET .../explanations` returns every issue with its explanation.
 
@@ -252,6 +254,8 @@ first endpoints, under `/api/projects`, keep working as before.
 | `validation.getResults` | `GET …/validation-runs/{runId}/results` |
 | `validation.getAffectedRows` | `GET /projects/{id}/findings/{findingId}/rows` |
 | `validation.setReviewStatus` | `PUT /projects/{id}/findings/{findingId}/review` |
+| `explanations.get`, `generate` | `GET`, `POST …/validation-runs/{runId}/explanations` |
+| `explanations.giveFeedback` | `PUT /projects/{id}/explanations/{explanationId}/feedback` |
 
 `app/workspace` works out every count from the stored records when it is asked for.
 
@@ -335,6 +339,24 @@ background job, one check after another. Nothing is sent to Claude.
 - One version has one run at a time. Runs are numbered over all projects.
 - The dashboard and overviews also count the runs of the first endpoints. Only runs of
   `/api/v1` can be opened there.
+
+### Explanations of findings
+
+`app/explanation/findings.py` asks Claude to explain findings that a researcher chose. It
+uses the same key, client and reliability checks as the first endpoints.
+
+- Only `POST …/explanations` asks Claude, and each request costs money. It answers at once;
+  a background job does the work, five findings per request to Claude.
+- Claude receives the findings with their evidence and first 20 row numbers, the confirmed
+  requirements, and the Research Set passages about the same column. The evidence can hold
+  single values. Claude never receives the dataset, file names or user IDs.
+- Every success is a new version, with a copy of the passages it could use. A failure
+  leaves earlier versions, findings and runs as they are, and can be tried again.
+- A finding can only be requested once at a time, so nobody pays twice.
+- If Claude can't be reached or refuses the key, the rest of the request fails too, without
+  asking again. An unreliable answer only fails its own finding.
+- Feedback belongs to one version, and changes nothing else.
+- Increase `RUN_PROMPT_VERSION` when the instructions change.
 
 ## How background jobs work
 

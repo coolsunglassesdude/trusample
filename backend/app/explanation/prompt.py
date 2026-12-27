@@ -42,3 +42,20 @@ values, thresholds or dates.
 - An outlier is a reason to look again, not proof that a measurement is wrong.
 - If a requirement could not be checked, do not say that it was met or broken.
 """
+
+# The same for the instructions below.
+RUN_PROMPT_VERSION = 1
+
+RUN_INSTRUCTIONS = f"""\
+{INSTRUCTIONS}
+About these issues in particular:
+- "background_research" in an issue lists the ids of the only excerpts that may be used \
+for it.
+- "rows" are the row numbers in the researcher's file.
+- Severity "needs_review" means that the software could not decide. Say what is unclear \
+and what the researcher could decide, not that something is wrong.
+- Severity "information" means that a requirement was met. Say so briefly, leave \
+possible_causes empty, and give one recommendation: that this finding needs no \
+investigation.
+- "Suggested correction" in the evidence is advice. Nothing has been corrected.
+"""

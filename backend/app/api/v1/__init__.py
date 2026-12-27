@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     routes_datasets,
     routes_documents,
+    routes_explanations,
     routes_projects,
     routes_validation,
     routes_workspace,
@@ -20,4 +21,5 @@ router.include_router(routes_projects.router)
 router.include_router(routes_documents.router)
 router.include_router(routes_datasets.router)
 router.include_router(routes_validation.router)
+router.include_router(routes_explanations.router)
 router.include_router(routes_workspace.router)

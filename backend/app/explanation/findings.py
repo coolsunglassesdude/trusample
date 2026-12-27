@@ -1,0 +1,573 @@
+"""Explains the findings of ``app/checks``. ``service.py`` does it for the first endpoints.
+
+Asking Claude is a background job. Every success is saved as a new version, and nothing
+here can change a run, a finding or an earlier version.
+"""
+
+import json
+import logging
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.activity.log import record_activity
+from app.checks.service import (
+    RELATED_RESEARCH,
+    DatasetRunService,
+    FindingView,
+    ResultsView,
+    RunView,
+    is_general,
+)
+from app.config import Settings
+from app.database.models import (
+    ActivityType,
+    DatasetRun,
+    DocumentRequirement,
+    ExplanationRequest,
+    ExplanationStatus,
+    FeedbackRating,
+    FindingExplanation,
+    RequirementDecision,
+    RunFinding,
+    run_code,
+    utc_now,
+)
+from app.dataset.research_set import (
+    PassageView,
+    ResearchSetService,
+    ResearchSetView,
+    search_terms,
+)
+from app.dataset.variable_mapping import VariableMappingService
+from app.dataset.versions import DatasetVersionService
+from app.explanation.checks import IssueAnswer, find_problem
+from app.explanation.client import ClaudeClient, ClaudeError
+from app.explanation.prompt import RUN_INSTRUCTIONS, RUN_PROMPT_VERSION
+from app.ingestion.storage import OriginalStorage
+from app.jobs.queue import JobFailure, JobKind, JobQueue
+from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
+from app.project_brain.transactions import transaction
+
+# Log IDs, counts and codes only: explanations hold research content.
+logger = logging.getLogger(__name__)
+
+EXPLAIN_FINDINGS = "explain_findings"
+
+# One request to Claude. Finished groups are saved, so the researcher sees progress.
+FINDINGS_PER_REQUEST = 5
+_MAX_ROWS = 20
+_RESEARCH = "background_research"
+# These would only happen again for the next group.
+_STOPS_ALL = {
+    "claude_timeout",
+    "claude_rate_limited",
+    "claude_unavailable",
+    "claude_request_rejected",
+}
+
+
+@dataclass(frozen=True)
+class ExplainedFinding:
+    finding: FindingView
+    request: ExplanationRequest | None  # the latest one; None if never requested
+    versions: Sequence[FindingExplanation]  # newest first
+
+
+@dataclass(frozen=True)
+class RunExplanationsView:
+    results: ResultsView
+    findings: list[ExplainedFinding]  # in the order of the results
+
+
+@dataclass(frozen=True)
+class _Material:
+    """What Claude is told about one finding."""
+
+    issue: dict
+    passages: list[dict]  # copies, to be saved with the explanation
+    limitations: list[str]
+    supplied: str  # an explanation may only use numbers and sources from this
+    source_ids: set[str]
+
+
+class FindingExplanationService:
+    """Callers must already have checked access to the project."""
+
+    def __init__(
+        self,
+        session: Session,
+        runs: DatasetRunService,
+        research_sets: ResearchSetService,
+        jobs: JobQueue,
+        claude: ClaudeClient,
+    ):
+        self._session = session
+        self._runs = runs
+        self._research_sets = research_sets
+        self._jobs = jobs
+        self._claude = claude
+
+    # Reading
+
+    def get(self, project_id: uuid.UUID, code: str) -> RunExplanationsView:
+        """Only reads. Claude is never asked for anything here."""
+        results = self._runs.results(project_id, code)
+        run_id = results.run.run.id
+        requests = {
+            request.finding_id: request
+            for request in self._of_run(ExplanationRequest, run_id)
+        }
+        versions: dict[uuid.UUID, list[FindingExplanation]] = {}
+        for version in self._of_run(FindingExplanation, run_id):
+            versions.setdefault(version.finding_id, []).append(version)
+        return RunExplanationsView(
+            results,
+            [
+                ExplainedFinding(
+                    view,
+                    requests.get(view.finding.id),
+                    sorted(versions.get(view.finding.id, []), key=lambda v: -v.version),
+                )
+                for view in results.findings
+            ],
+        )
+
+    def _of_run(self, model, run_id: uuid.UUID):
+        return self._session.scalars(
+            select(model)
+            .join(RunFinding, RunFinding.id == model.finding_id)
+            .where(RunFinding.run_id == run_id)
+            .execution_options(populate_existing=True)
+        )
+
+    # Requesting
+
+    def request(
+        self,
+        project_id: uuid.UUID,
+        code: str,
+        finding_codes: Iterable[str],
+        *,
+        user_id: str,
+    ) -> RunExplanationsView:
+        """Queue the findings to be explained, also those that already are."""
+        results = self._runs.results(project_id, code)
+        wanted = set(finding_codes)
+        ids = [view.finding.id for view in results.findings if view.id in wanted]
+        if not ids:
+            raise InvalidError("no_findings", "Choose at least one finding to explain.")
+        self._require_claude()
+        batch_id = uuid.uuid4()
+        values = {
+            "batch_id": batch_id,
+            "status": ExplanationStatus.PENDING,
+            "failure_reason": None,
+            "requested_by": user_id,
+            "requested_at": utc_now(),
+        }
+        with self._saving():
+            # Written first, so that two requests can't both find them free.
+            restarted = set(
+                self._session.scalars(
+                    update(ExplanationRequest)
+                    .where(
+                        ExplanationRequest.finding_id.in_(ids),
+                        ExplanationRequest.status != ExplanationStatus.PENDING,
+                    )
+                    .values(**values)
+                    .returning(ExplanationRequest.finding_id)
+                    .execution_options(synchronize_session=False)
+                )
+            )
+            # Fails if there is one already, so if it is being explained now.
+            self._session.add_all(
+                ExplanationRequest(finding_id=finding_id, **values)
+                for finding_id in ids
+                if finding_id not in restarted
+            )
+            self._jobs.add(self._session, EXPLAIN_FINDINGS, {"batch_id": str(batch_id)})
+            record_activity(
+                self._session,
+                project_id,
+                ActivityType.EXPLANATIONS_REQUESTED,
+                subject=code,
+                user_id=user_id,
+            )
+        logger.info("Explanations queued batch=%s findings=%d", batch_id, len(ids))
+        return self.get(project_id, code)
+
+    def give_feedback(
+        self,
+        project_id: uuid.UUID,
+        explanation_id: uuid.UUID,
+        *,
+        rating: FeedbackRating,
+        note: str,
+        user_id: str,
+    ) -> RunExplanationsView:
+        """Replaces earlier feedback on the same version."""
+        found = self._session.execute(
+            select(FindingExplanation, DatasetRun.number)
+            .join(RunFinding, RunFinding.id == FindingExplanation.finding_id)
+            .join(DatasetRun, DatasetRun.id == RunFinding.run_id)
+            .where(
+                FindingExplanation.id == explanation_id,
+                DatasetRun.project_id == project_id,
+            )
+        ).one_or_none()
+        if found is None:
+            raise NotFoundError(
+                "explanation_not_found", "This explanation does not exist."
+            )
+        explanation, number = found
+        with self._saving():
+            explanation.feedback_rating = rating
+            explanation.feedback_note = note
+            explanation.feedback_by = user_id
+            explanation.feedback_at = utc_now()
+        return self.get(project_id, run_code(number))
+
+    # Explaining, in a background job
+
+    def process(self, batch_id: uuid.UUID) -> None:
+        """Explain what is still waiting. If interrupted, it continues where it was."""
+        self._require_claude()
+        waiting = self._waiting(batch_id)
+        if not waiting:
+            return
+        run = self._session.get_one(DatasetRun, waiting[0].run_id)
+        results = self._runs.results(run.project_id, run_code(run.number))
+        ids = {finding.id for finding in waiting}
+        views = [view for view in results.findings if view.finding.id in ids]
+        shared, materials = self._prepare(results.run, views)
+
+        while views:
+            group = views[:FINDINGS_PER_REQUEST]
+            views = views[FINDINGS_PER_REQUEST:]
+            # Ends the transaction, so that none is open while Claude answers.
+            self._session.commit()
+            try:
+                outcomes = self._ask(shared, [materials[view.id] for view in group])
+            except ClaudeError as error:
+                if error.code in _STOPS_ALL:
+                    group, views = group + views, []
+                outcomes = {view.id: error for view in group}
+            self._save(batch_id, group, materials, outcomes)
+
+    def _waiting(self, batch_id: uuid.UUID) -> Sequence[RunFinding]:
+        return self._session.scalars(
+            select(RunFinding)
+            .join(ExplanationRequest, ExplanationRequest.finding_id == RunFinding.id)
+            .where(*_still_waiting(batch_id))
+        ).all()
+
+    def _prepare(
+        self, run: RunView, views: Iterable[FindingView]
+    ) -> tuple[dict, dict[str, _Material]]:
+        """What Claude is told about the study, and about each finding by its code.
+
+        Never the dataset, file names or people.
+        """
+        requirements = self._session.scalars(
+            select(DocumentRequirement)
+            .where(
+                DocumentRequirement.document_id == run.run.document_id,
+                DocumentRequirement.decision == RequirementDecision.CONFIRMED,
+            )
+            .order_by(DocumentRequirement.position)
+        ).all()
+        names = {r.id: f"R{number}" for number, r in enumerate(requirements, start=1)}
+        shared = {
+            "study": {"project": run.project_name, "experiment": run.experiment_name},
+            "verified_methodology": [
+                {
+                    "id": names[r.id],
+                    "kind": r.kind.value,
+                    "statement": r.statement,
+                    "source": r.source,
+                }
+                for r in requirements
+            ],
+        }
+        research_set = self._research_sets.get(run.run.version_id)
+        return shared, {
+            view.id: _describe(view, run, names, research_set, shared) for view in views
+        }
+
+    def _ask(
+        self, shared: dict, group: Sequence[_Material]
+    ) -> "dict[str, _Accepted | ClaudeError]":
+        research = {
+            passage["id"]: passage
+            for material in group
+            for passage in material.issue[_RESEARCH]
+        }
+        issues = [
+            material.issue | {_RESEARCH: [p["id"] for p in material.issue[_RESEARCH]]}
+            for material in group
+        ]
+        content = {**shared, _RESEARCH: list(research.values()), "issues": issues}
+        reply = self._claude.ask(
+            RUN_INSTRUCTIONS, json.dumps(content, ensure_ascii=False)
+        )
+        answers: dict[str, list[IssueAnswer]] = {}
+        for answer in reply.answer.explanations:
+            answers.setdefault(answer.issue_id, []).append(answer)
+        return {
+            material.issue["issue_id"]: _check(
+                answers.get(material.issue["issue_id"], []), material, reply.model
+            )
+            for material in group
+        }
+
+    def _save(
+        self,
+        batch_id: uuid.UUID,
+        group: Iterable[FindingView],
+        materials: dict[str, _Material],
+        outcomes: "dict[str, _Accepted | ClaudeError]",
+    ) -> None:
+        completed = 0
+        with self._saving():
+            for view in group:
+                outcome, finding_id = outcomes[view.id], view.finding.id
+                is_failed = isinstance(outcome, ClaudeError)
+                requested_by = self._session.scalar(
+                    update(ExplanationRequest)
+                    .where(
+                        *_still_waiting(batch_id),
+                        ExplanationRequest.finding_id == finding_id,
+                    )
+                    .values(
+                        status=ExplanationStatus.FAILED
+                        if is_failed
+                        else ExplanationStatus.COMPLETED,
+                        failure_reason=outcome.message if is_failed else None,
+                    )
+                    .returning(ExplanationRequest.requested_by)
+                    .execution_options(synchronize_session=False)
+                )
+                if is_failed or requested_by is None:  # None: no longer ours
+                    continue
+                completed += 1
+                last = self._session.scalar(
+                    select(func.max(FindingExplanation.version)).where(
+                        FindingExplanation.finding_id == finding_id
+                    )
+                )
+                self._session.add(
+                    FindingExplanation(
+                        finding_id=finding_id,
+                        version=(last or 0) + 1,
+                        content=outcome.content,
+                        passages=materials[view.id].passages,
+                        model=outcome.model,
+                        prompt_version=RUN_PROMPT_VERSION,
+                        requested_by=requested_by,
+                        generated_at=utc_now(),
+                    )
+                )
+        logger.info(
+            "Explanations saved batch=%s completed=%d of %d",
+            batch_id,
+            completed,
+            len(outcomes),
+        )
+
+    def mark_failed(self, batch_id: uuid.UUID, reason: str) -> None:
+        """Without committing. Finished explanations stay."""
+        self._session.execute(
+            update(ExplanationRequest)
+            .where(*_still_waiting(batch_id))
+            .values(status=ExplanationStatus.FAILED, failure_reason=reason)
+            .execution_options(synchronize_session=False)
+        )
+
+    # Helpers
+
+    def _require_claude(self) -> None:
+        if not self._claude.is_configured:
+            raise ConflictError(
+                "explanations_not_configured",
+                "Explanations are not set up on this server. Your validation results "
+                "are not affected.",
+            )
+
+    def _saving(self):
+        return transaction(
+            self._session,
+            "explanations_in_progress",
+            "These explanations are already being generated.",
+        )
+
+
+@dataclass(frozen=True)
+class _Accepted:
+    content: dict
+    model: str
+
+
+def _still_waiting(batch_id: uuid.UUID) -> tuple:
+    return (
+        ExplanationRequest.batch_id == batch_id,
+        ExplanationRequest.status == ExplanationStatus.PENDING,
+    )
+
+
+def _describe(
+    view: FindingView,
+    run: RunView,
+    requirement_names: dict[uuid.UUID, str],
+    research_set: ResearchSetView | None,
+    shared: dict,
+) -> _Material:
+    finding = view.finding
+    variables = [
+        item["variable"]
+        for item in run.run.mappings
+        if item["column"] == finding.column_name
+    ]
+    related = _related(
+        [finding.column_name, *variables] if finding.column_name else [],
+        research_set.passages if research_set else [],
+    )
+    research = [
+        {
+            "id": f"B{passage.passage.position}",
+            "source": passage.passage.source,
+            "text": passage.passage.text,
+        }
+        for passage, _ in related
+    ]
+    issue = {
+        "issue_id": view.id,
+        "check": finding.check_name,
+        "severity": finding.severity.value,
+        "found_by": "general" if is_general(finding.check_name) else "methodology",
+        "title": finding.title,
+        "description": finding.description,
+        "rule": finding.rule,
+        "requirement_id": requirement_names.get(finding.requirement_id),
+        "column": finding.column_name,
+        "variable": variables[0] if variables else None,
+        "row_count": len(finding.rows),
+        "rows": finding.rows[:_MAX_ROWS],
+        "evidence": [
+            # That one names files, and the passages themselves are supplied.
+            item
+            for item in finding.evidence
+            if item["label"] != RELATED_RESEARCH
+        ],
+        _RESEARCH: research,
+    }
+    return _Material(
+        issue=issue,
+        passages=[_copy(passage, terms) for passage, terms in related],
+        limitations=_limitations(research_set, len(related)),
+        supplied=json.dumps({**shared, "issue": issue}, ensure_ascii=False),
+        source_ids={*requirement_names.values(), *(item["id"] for item in research)},
+    )
+
+
+def _related(
+    names: Sequence[str], passages: Iterable[PassageView]
+) -> list[tuple[PassageView, list[str]]]:
+    """The passages that mention this column or its variable, and the terms they share."""
+    known = search_terms(names)
+    found = [(p, [t for t in p.passage.matched_terms if t in known]) for p in passages]
+    return [(passage, terms) for passage, terms in found if terms]
+
+
+def _copy(view: PassageView, terms: list[str]) -> dict:
+    return {
+        "id": str(view.passage.id),
+        "document_id": str(view.document.id),
+        "filename": view.file.original_filename,
+        "document_version": view.file.version,
+        "category": view.document.category.value,
+        "source": view.passage.source,
+        "text": view.passage.text,
+        "matched_terms": terms,
+        "relevance": view.passage.relevance,
+    }
+
+
+def _limitations(research_set: ResearchSetView | None, count: int) -> list[str]:
+    """Always true, so they don't depend on what Claude writes."""
+    if research_set is None:
+        background = (
+            "No Research Set was prepared for this dataset version, so your research "
+            "context could not be used."
+        )
+    elif count == 0:
+        background = (
+            "No passage in the Research Set relates to this finding, so your research "
+            "context does not support the possible causes."
+        )
+    else:
+        background = (
+            f"{count} passage{' gives' if count == 1 else 's give'} background from your "
+            "research context. That is not verified methodology and does not confirm a "
+            "cause."
+        )
+    return [
+        "This rests on the finding and its recorded evidence, not on the full dataset.",
+        background,
+    ]
+
+
+def _check(
+    answers: Sequence[IssueAnswer], material: _Material, model: str
+) -> _Accepted | ClaudeError:
+    problem = "missing_or_repeated"
+    if len(answers) == 1:
+        [answer] = answers
+        problem = find_problem(
+            answer, supplied=material.supplied, source_ids=material.source_ids
+        )
+    if problem:
+        logger.warning(
+            "Explanation refused finding=%s why=%s", material.issue["issue_id"], problem
+        )
+        return ClaudeError(
+            "explanation_not_reliable",
+            "Claude's explanation did not pass the reliability checks, so it is not "
+            "shown. Try again.",
+        )
+    limitations = material.limitations
+    if answer.uncertainty is not None:
+        limitations = [*limitations, answer.uncertainty]
+    return _Accepted(
+        {
+            "detected": answer.explanation,
+            "significance": answer.implications,
+            "causes": answer.possible_causes
+            or ["The recorded information does not point to a particular cause."],
+            "investigations": answer.recommendations,
+            "limitations": limitations,
+        },
+        model,
+    )
+
+
+def register_explanation_jobs(
+    jobs: JobQueue, storage: OriginalStorage, settings: Settings, claude: ClaudeClient
+) -> None:
+    def service(session: Session) -> FindingExplanationService:
+        versions = DatasetVersionService(session, storage, settings, jobs)
+        mappings = VariableMappingService(session, versions)
+        research_sets = ResearchSetService(session, versions, mappings)
+        runs = DatasetRunService(session, versions, mappings, research_sets, jobs)
+        return FindingExplanationService(session, runs, research_sets, jobs, claude)
+
+    def run(session: Session, payload: dict) -> None:
+        service(session).process(uuid.UUID(payload["batch_id"]))
+
+    def on_failure(session: Session, payload: dict, failure: JobFailure) -> None:
+        service(session).mark_failed(uuid.UUID(payload["batch_id"]), failure.message)
+
+    jobs.register(EXPLAIN_FINDINGS, JobKind(run, on_failure))

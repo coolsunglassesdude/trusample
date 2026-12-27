@@ -410,3 +410,32 @@ def test_runs_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     command.downgrade(config, "0014")
     assert _contents(engine) == (tables, rows)
     engine.dispose()
+
+
+def test_finding_explanations_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'explanations.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0015")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        _add_old_project(session)
+        session.commit()
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0016")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    added = {"explanation_requests", "finding_explanations"}
+    assert new_rows == rows | {name: [] for name in added}
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
+                " VALUES ('1', 'explain_findings', '{}', 'queued', 0, '2026-01-01')"
+            )
+        )
+    command.downgrade(config, "0015")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()

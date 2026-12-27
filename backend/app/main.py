@@ -35,6 +35,7 @@ from app.database.connection import create_db_engine
 from app.dataset.versions import register_dataset_jobs
 from app.documents.service import register_document_jobs
 from app.explanation.client import ClaudeClient
+from app.explanation.findings import register_explanation_jobs
 from app.ingestion.storage import LocalOriginalStorage
 from app.jobs.queue import JobQueue
 from app.jobs.worker import JobWorker
@@ -62,6 +63,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_document_jobs(app.state.jobs, app.state.storage, settings)
     register_dataset_jobs(app.state.jobs, app.state.storage, settings)
     register_run_jobs(app.state.jobs, app.state.storage, settings)
+    register_explanation_jobs(
+        app.state.jobs, app.state.storage, settings, app.state.claude
+    )
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)

@@ -66,6 +66,7 @@ CHECKS = (*general.GENERAL_CHECKS, *METHODOLOGY_CHECKS)
 _ACTIVE = (RunStatus.QUEUED, RunStatus.RUNNING)
 # Checks whose findings can have an explanation in the research context.
 _WITH_CONTEXT = {"range_logic", "statistical_anomalies", "expected_ranges"}
+RELATED_RESEARCH = "Related research context"  # the label of that evidence
 _MAX_PASSAGES = 3
 _START_ATTEMPTS = 5
 
@@ -590,7 +591,7 @@ def _to_record(
             v for v, column in data.columns.items() if column.name == found.column
         ]
         if related := _related(found.column, variables, passages):
-            evidence.append({"label": "Related research context", "value": related})
+            evidence.append({"label": RELATED_RESEARCH, "value": related})
     return RunFinding(
         id=uuid.uuid4(),
         run_id=run_id,

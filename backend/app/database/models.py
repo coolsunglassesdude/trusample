@@ -831,6 +831,59 @@ class FindingReview(Base):
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ExplanationRequest(Base):
+    """The latest time that Claude was asked about a finding."""
+
+    __tablename__ = "explanation_requests"
+
+    # One per finding, so that nobody pays twice for simultaneous requests.
+    finding_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("run_findings.id"), primary_key=True
+    )
+    # The findings requested together, which one job explains.
+    batch_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    status: Mapped[ExplanationStatus] = mapped_column(_string_enum(ExplanationStatus))
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str] = mapped_column(String(255))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FeedbackRating(str, enum.Enum):
+    HELPFUL = "helpful"
+    INSUFFICIENT = "insufficient"
+    INVESTIGATE = "investigate"
+
+
+class FindingExplanation(Base):
+    """One version of what Claude wrote about a finding. Only its feedback can change.
+
+    ``IssueExplanation`` is the same for the first endpoints.
+    """
+
+    __tablename__ = "finding_explanations"
+    __table_args__ = (
+        UniqueConstraint("finding_id", "version", name="uq_finding_explanations_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    finding_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("run_findings.id"))
+    version: Mapped[int]
+    content: Mapped[dict] = mapped_column(JSON)
+    # Copies, because a Research Set can be prepared again.
+    passages: Mapped[list] = mapped_column(JSON)
+    model: Mapped[str] = mapped_column(String(255))
+    prompt_version: Mapped[int]
+    requested_by: Mapped[str] = mapped_column(String(255))
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    feedback_rating: Mapped[FeedbackRating | None] = mapped_column(
+        _string_enum(FeedbackRating)
+    )
+    feedback_note: Mapped[str | None] = mapped_column(Text)
+    feedback_by: Mapped[str | None] = mapped_column(String(255))
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ActivityType(str, enum.Enum):
     PROJECT_CREATED = "project_created"
     PROJECT_UPDATED = "project_updated"
