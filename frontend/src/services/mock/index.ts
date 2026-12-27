@@ -2,9 +2,11 @@ import { type ExperimentInput, PROJECT_STATUSES, type ProjectInput } from "@/typ
 import type { Services } from "../contracts";
 import { ServiceError } from "../errors";
 import { mockAuth } from "./auth";
+import type { MockDatabase } from "./database";
 import { createDatasets } from "./datasets";
 import { createDocuments } from "./documents";
 import { createExplanations } from "./explanations";
+import { findingId } from "./progress";
 import {
   requireProject,
   selectActivity,
@@ -27,6 +29,44 @@ function cleanProject(input: ProjectInput): ProjectInput {
     throw new ServiceError("invalid", "Choose Active, Paused or Completed as the status.");
   }
   return { ...input, name: requireName(input.name), description: input.description.trim() };
+}
+
+/** Every record outside a project, and the keys of the files that belonged to it. */
+function withoutProject(db: MockDatabase, projectId: string) {
+  const isOther = (item: { projectId: string }) => item.projectId !== projectId;
+  const idsOf = (items: { id: string; projectId: string }[]) =>
+    new Set(items.filter((item) => !isOther(item)).map((item) => item.id));
+  const documents = idsOf(db.documents);
+  const datasets = idsOf(db.datasets);
+  const runs = idsOf(db.runs);
+  const findings = new Set(
+    db.runs.filter((run) => !isOther(run)).flatMap((run) =>
+      run.findings.map((_, index) => findingId(run, index)),
+    ),
+  );
+  const isOtherDataset = (item: { datasetId: string }) => !datasets.has(item.datasetId);
+  const isOtherFinding = (item: { findingId: string }) => !findings.has(item.findingId);
+
+  const next: MockDatabase = {
+    projects: db.projects.filter((project) => project.id !== projectId),
+    experiments: db.experiments.filter(isOther),
+    documents: db.documents.filter(isOther),
+    requirements: db.requirements.filter((item) => !documents.has(item.documentId)),
+    datasets: db.datasets.filter(isOther),
+    datasetVersions: db.datasetVersions.filter(isOtherDataset),
+    mappings: db.mappings.filter(isOtherDataset),
+    preparationLog: db.preparationLog.filter(isOtherDataset),
+    researchSets: db.researchSets.filter(isOtherDataset),
+    runs: db.runs.filter(isOther),
+    reviews: db.reviews.filter(isOtherFinding),
+    explanations: db.explanations.filter((item) => !runs.has(item.runId)),
+    explanationFailures: db.explanationFailures.filter(isOtherFinding),
+    reports: db.reports.filter(isOther),
+    activity: db.activity.filter(isOther),
+  };
+  const versions = db.datasetVersions.filter((version) => !isOtherDataset(version));
+  const fileKeys = [...documents, ...versions.flatMap(({ fileKey }) => fileKey ?? [])];
+  return { next, fileKeys };
 }
 
 type WorkspaceServices = Pick<Services, "dashboard" | "projects" | "activity">;
@@ -101,6 +141,17 @@ const createWorkspace = (store: MockStore): WorkspaceServices => ({
         );
         return project;
       }),
+
+    async remove(projectId) {
+      const files = await store.simulateRequest(() => {
+        const db = store.readDatabase();
+        requireProject(db, projectId);
+        const { next, fileKeys } = withoutProject(db, projectId);
+        store.writeDatabase(next);
+        return fileKeys;
+      });
+      await Promise.all(files.map(store.deleteFile));
+    },
 
     listExperiments: (projectId) =>
       store.simulateRequest(() => {

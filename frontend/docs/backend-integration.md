@@ -26,6 +26,7 @@ belongs to another project must fail with `not_found`.
 | Read a project | `projects.get` | Must report a missing project as `not_found` |
 | Project overview | `projects.getOverview` | Statistics, experiments, Project Brain status, uploads, runs |
 | Create or edit a project | `projects.create`, `projects.update` | Return the saved project |
+| Delete a project | `projects.remove` | With everything in it, including original files. Never reuse its run and report ids |
 | List and add experiments | `projects.listExperiments`, `projects.addExperiment` | |
 | List and read documents | `documents.list`, `documents.get` | Details include extracted requirements |
 | Upload a document | `documents.upload` | Reports progress; processing continues after it resolves |
@@ -140,7 +141,8 @@ Support, Privacy Policy and Terms of Service in `src/components/landing/landing-
 | Which project statuses exist? | Active (work is under way), Paused (on hold, expected to continue), Completed (work has ended). A status only informs and never locks a project |
 | What counts as an open finding or an issue requiring review? | Errors, warnings and needs-review findings in the latest completed run of each dataset, unless marked Reviewed or Not applicable. Information findings never count, but stay visible in the results |
 | Which files are accepted, and how large? | See "Upload rules" |
-| Can reports be deleted? | No. Every version is kept, including failed ones |
+| Can reports be deleted? | Only together with their whole project. Otherwise every version is kept, including failed ones |
+| Can a project be deleted? | Yes, by anyone who can open it, after typing its name. Single runs and activity cannot be |
 | Is sign-in part of the MVP? | Yes. See "Accounts" |
 
 ## Decisions to confirm

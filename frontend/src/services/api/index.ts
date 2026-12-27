@@ -96,6 +96,7 @@ export function createApiServices(baseUrl: string): Services {
       getOverview: (id) => request("GET", `${project(id)}/overview`),
       create: (input) => request("POST", "/projects", projectBody(input)),
       update: (id, input) => request("PUT", project(id), projectBody(input)),
+      remove: (id) => request("DELETE", project(id)),
       listExperiments: (id) => request("GET", `${project(id)}/experiments`),
       addExperiment: (id, { name, description }) =>
         request("POST", `${project(id)}/experiments`, { name, description }),

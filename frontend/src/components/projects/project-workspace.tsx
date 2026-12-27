@@ -20,6 +20,7 @@ import type { Project } from "@/types";
 import { formatDate, formatRelative } from "@/utils/format";
 import { projectStatusLabels } from "@/utils/labels";
 import { AddExperimentButton } from "./add-experiment-button";
+import { DeleteProjectButton } from "./delete-project-dialog";
 import { DataUploadCard, ProjectBrainCard } from "./entry-cards";
 import { ExperimentCard } from "./experiment-card";
 import { ProjectFormDialog } from "./project-form-dialog";
@@ -61,13 +62,21 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <ProjectHeader project={project.data} onSaved={reloadAll} />
+      <ProjectHeader project={project.data} overview={overview.data} onSaved={reloadAll} />
       <WorkspaceContent projectId={projectId} overview={overview.data} onChanged={reloadAll} />
     </>
   );
 }
 
-function ProjectHeader({ project, onSaved }: { project: Project; onSaved: () => void }) {
+function ProjectHeader({
+  project,
+  overview,
+  onSaved,
+}: {
+  project: Project;
+  overview: ProjectOverview;
+  onSaved: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const showToast = useToast();
   const status = projectStatusLabels[project.status];
@@ -83,10 +92,13 @@ function ProjectHeader({ project, onSaved }: { project: Project; onSaved: () => 
         description={project.description || "No description yet."}
         status={<StatusBadge tone={status.tone}>{status.label}</StatusBadge>}
         actions={
-          <Button onClick={() => setEditing(true)}>
-            <Pencil aria-hidden className="size-4" />
-            Edit Project
-          </Button>
+          <>
+            <Button onClick={() => setEditing(true)}>
+              <Pencil aria-hidden className="size-4" />
+              Edit Project
+            </Button>
+            <DeleteProjectButton project={project} overview={overview} />
+          </>
         }
       >
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">

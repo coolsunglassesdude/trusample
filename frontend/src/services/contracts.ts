@@ -113,6 +113,8 @@ export interface ProjectService {
   getOverview(projectId: string): Promise<ProjectOverview>;
   create(input: ProjectInput): Promise<Project>;
   update(projectId: string, input: ProjectInput): Promise<Project>;
+  /** Deletes the project with everything in it, including original files. Cannot be undone. */
+  remove(projectId: string): Promise<void>;
   listExperiments(projectId: string): Promise<Experiment[]>;
   addExperiment(projectId: string, input: ExperimentInput): Promise<Experiment>;
 }
