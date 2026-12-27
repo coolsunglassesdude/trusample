@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/* TruSample design tokens (Blueprint section 3). Use these names, not raw hex values. */
+@theme {
+  --color-brand: #166534;
+  --color-brand-accent: #15803d;
+  --color-brand-soft: #dcfce7;
+  --color-brand-tint: #f0fdf4;
+  /* Decoration on the landing page only. Too light for text on white. */
+  --color-mint: #6ee7b7;
+
+  --color-ink: #1f2937;
+  --color-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-subtle: #f9fafb;
+
+  --color-error: #b91c1c;
+  --color-error-soft: #fef2f2;
+  --color-error-line: #fecaca;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-warning-line: #fde68a;
+  --color-info: #1d4ed8;
+  --color-info-soft: #eff6ff;
+  --color-info-line: #bfdbfe;
+}
+
+@theme inline {
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  /* Keeps focused controls clear of the demo walkthrough at the bottom of the window. */
+  html {
+    scroll-padding-bottom: calc(1rem + var(--walkthrough-height, 0px));
+  }
+
+  body {
+    background: #ffffff;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-accent);
+    outline-offset: 2px;
+  }
+
+  /* Programmatic focus target for the skip link. */
+  main:focus-visible {
+    outline: none;
+  }
+}

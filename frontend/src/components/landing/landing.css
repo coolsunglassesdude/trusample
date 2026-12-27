@@ -1,0 +1,126 @@
+/*
+ * Motion for the landing page. Everything here is prefixed, because Next.js can keep a stylesheet
+ * loaded after leaving the page. The base rules describe the finished state, so the page is
+ * complete without scripts, in print and with reduced motion.
+ */
+
+@property --landing-count {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* Set --landing-count to the number to show. */
+.landing-count {
+  counter-reset: landing-count var(--landing-count);
+}
+
+.landing-count::after {
+  content: counter(landing-count);
+}
+
+.landing-status-before {
+  opacity: 0;
+}
+
+.landing-electron {
+  offset-rotate: 0deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing) {
+    scroll-behavior: smooth;
+  }
+
+  .landing-enter {
+    animation: landing-enter 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
+  }
+
+  .landing-count {
+    animation: landing-count 1100ms ease-out var(--delay, 0ms) backwards;
+  }
+
+  .landing-grow {
+    transform-origin: left;
+    animation: landing-grow 1900ms ease-in-out var(--delay, 0ms) backwards;
+  }
+
+  .landing-status-before {
+    animation: landing-fade 400ms ease-out var(--delay, 0ms) backwards reverse;
+  }
+
+  .landing-status-after {
+    animation: landing-fade 400ms ease-out var(--delay, 0ms) backwards;
+  }
+
+  .landing-electron {
+    animation: landing-orbit var(--period, 24s) linear infinite;
+  }
+}
+
+@media screen and (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .landing-reveal {
+    transition:
+      opacity 600ms ease-out,
+      transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .landing-reveal:not([data-shown]) {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+
+  .landing-line {
+    transform-origin: top left;
+    transition: transform 700ms ease-in-out 200ms;
+  }
+
+  .landing-reveal:not([data-shown]) .landing-line {
+    transform: scale(0);
+  }
+
+  /* Neighbours appear together on wide screens only, so only there do they take turns. */
+  @media (min-width: 64rem) {
+    .landing-reveal {
+      transition-delay: var(--delay, 0ms);
+    }
+
+    .landing-line {
+      transition-delay: calc(var(--delay, 0ms) + 200ms);
+    }
+  }
+}
+
+@keyframes landing-enter {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+}
+
+@keyframes landing-count {
+  from {
+    --landing-count: 0;
+  }
+}
+
+@keyframes landing-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes landing-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes landing-orbit {
+  to {
+    offset-distance: 100%;
+  }
+}
