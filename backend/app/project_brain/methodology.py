@@ -123,6 +123,10 @@ class MethodologyService:
     def get_version(self, ref: VersionRef) -> MethodologyView:
         return self._view(self._require_version(ref))
 
+    def get_verified_version(self, ref: VersionRef) -> MethodologyView:
+        """The verified requirements of one version, such as the one a run used."""
+        return self._view(self._require_version(ref), only=ReviewStatus.VERIFIED)
+
     # Drafting
 
     def create_draft(

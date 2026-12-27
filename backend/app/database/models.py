@@ -437,3 +437,37 @@ class ValidationIssue(Base):
     requirement_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("methodology_requirements.id")
     )
+
+
+class ExplanationStatus(str, enum.Enum):
+    PENDING = "pending"  # Claude has been asked
+    COMPLETED = "completed"
+    FAILED = "failed"  # can be tried again
+
+
+class IssueExplanation(Base):
+    """What Claude wrote about one issue. Never part of the validation result."""
+
+    __tablename__ = "issue_explanations"
+    __table_args__ = (
+        UniqueConstraint("issue_id", name="uq_issue_explanations_issue"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("validation_runs.id"), index=True
+    )
+    issue_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("validation_issues.id"))
+    status: Mapped[ExplanationStatus] = mapped_column(_string_enum(ExplanationStatus))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(String(255))
+    content: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # Copied, so they stay readable if a research item is later changed or deleted.
+    sources: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    model: Mapped[str | None] = mapped_column(String(255))
+    prompt_version: Mapped[int]
+    requested_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

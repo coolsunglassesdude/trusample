@@ -20,6 +20,7 @@ from app.api.body_limit import BodyLimitMiddleware
 from app.api.errors import handle_brain_error, handle_validation_error
 from app.config import Settings
 from app.database.connection import create_db_engine
+from app.explanation.client import ClaudeClient
 from app.ingestion.storage import LocalOriginalStorage
 from app.project_brain.errors import BrainError
 
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = create_db_engine(settings.database_url)
     app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.storage = LocalOriginalStorage(settings.storage_dir)
+    app.state.claude = ClaudeClient(settings)
 
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_size_bytes)
     if settings.cors_origins:

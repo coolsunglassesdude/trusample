@@ -7,7 +7,7 @@ changes to several rows succeed or fail together.
 import uuid
 from collections.abc import Collection, Sequence
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, defer
 
 from app.database.models import (
@@ -170,6 +170,23 @@ class ResearchRepository:
             select(func.count()).select_from(ResearchItem).where(in_project)
         )
         return items, total or 0
+
+    def for_experiment(
+        self, project_id: uuid.UUID, experiment_id: uuid.UUID, *, limit: int
+    ) -> Sequence[ResearchItem]:
+        """The newest items about this experiment or the project as a whole."""
+        return self._session.scalars(
+            select(ResearchItem)
+            .where(
+                ResearchItem.project_id == project_id,
+                or_(
+                    ResearchItem.experiment_id == experiment_id,
+                    ResearchItem.experiment_id.is_(None),
+                ),
+            )
+            .order_by(ResearchItem.created_at.desc(), ResearchItem.id)
+            .limit(limit)
+        ).all()
 
     def delete(self, item: ResearchItem) -> None:
         self._session.delete(item)

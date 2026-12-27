@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MB = 1024 * 1024
@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # whole, never cut short.
     max_document_pages: int = Field(default=1000, gt=0)
     max_document_characters: int = Field(default=5_000_000, gt=0)
+
+    # Without a key, explanations are off and nothing is ever sent to Claude.
+    anthropic_api_key: SecretStr | None = None
+    claude_model: str = "claude-opus-5-6"
 
     allowed_file_types: list[Literal["csv", "xlsx", "txt", "pdf", "docx"]] = [
         "csv",

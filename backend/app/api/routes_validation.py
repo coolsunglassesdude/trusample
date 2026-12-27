@@ -7,10 +7,12 @@ from fastapi import APIRouter, Query
 
 from app.api.dependencies import (
     CurrentUserId,
+    ExplanationDep,
     IssueReportDep,
     ProjectAccess,
     ValidationDep,
 )
+from app.api.explanation_schemas import ExplanationList
 from app.api.issue_schemas import IssueReportRecord
 from app.api.validation_schemas import IssueList, IssueRecord, RunList, RunRecord
 from app.database.models import RunTrigger
@@ -70,6 +72,41 @@ def get_report(
     """The findings of a completed run as one list, with true duplicates merged."""
     return IssueReportRecord.from_report(
         reports.get(project_id, run_id), limit=limit, offset=offset
+    )
+
+
+@router.post("/validation-runs/{run_id}/explain", response_model=ExplanationList)
+def explain(
+    project_id: ProjectAccess,
+    run_id: uuid.UUID,
+    user_id: CurrentUserId,
+    explanations: ExplanationDep,
+    limit: Limit = 50,
+    offset: Offset = 0,
+):
+    """Ask Claude to explain up to 10 more issues, most severe first.
+
+    Repeat this until no issue is ``not_requested``. It also retries failed ones, and
+    never repeats completed ones. ``limit`` and ``offset`` only affect the response.
+    """
+    return ExplanationList.from_view(
+        explanations.explain(project_id, run_id, user_id=user_id),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/validation-runs/{run_id}/explanations", response_model=ExplanationList)
+def get_explanations(
+    project_id: ProjectAccess,
+    run_id: uuid.UUID,
+    explanations: ExplanationDep,
+    limit: Limit = 50,
+    offset: Offset = 0,
+):
+    """Every issue of the report, with its explanation where there is one."""
+    return ExplanationList.from_view(
+        explanations.get(project_id, run_id), limit=limit, offset=offset
     )
 
 

@@ -12,6 +12,7 @@ from app.database.repositories import FileRepository, ProjectRepository
 from app.dataset.mapping import MappingService
 from app.dataset.preparation import PreparationService
 from app.dataset.service import DatasetService
+from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
 from app.issues.service import IssueReportService
 from app.project_brain.experiments import ExperimentService
@@ -126,6 +127,13 @@ def get_issue_report_service(
     return IssueReportService(session, request.app.state.storage, settings)
 
 
+def get_explanation_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> ExplanationService:
+    state = request.app.state
+    return ExplanationService(session, state.storage, settings, state.claude)
+
+
 ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
@@ -137,3 +145,4 @@ MappingDep = Annotated[MappingService, Depends(get_mapping_service)]
 PreparationDep = Annotated[PreparationService, Depends(get_preparation_service)]
 ValidationDep = Annotated[ValidationService, Depends(get_validation_service)]
 IssueReportDep = Annotated[IssueReportService, Depends(get_issue_report_service)]
+ExplanationDep = Annotated[ExplanationService, Depends(get_explanation_service)]

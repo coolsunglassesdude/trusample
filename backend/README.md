@@ -2,7 +2,7 @@
 
 FastAPI service. Implements file integration, the common ingestion pipeline,
 document text extraction, Project Brain (experimental methodology and research context),
-and dataset inspection and column mapping.
+dataset inspection and column mapping, validation, and explanations by Claude.
 
 ## Run locally (PowerShell, from `backend/`)
 
@@ -188,6 +188,24 @@ backend code, such as the explanation engine.
 - Merged findings stay listed under `duplicates`, with their own ID and evidence.
 - Only completed runs have a report, so a failed run never looks like clean data.
 - Damaged findings stop the report instead of being left out.
+
+## How explanations work
+
+`POST .../validation-runs/{run_id}/explain` asks Claude to explain up to 10 issues of the
+consolidated report; `GET .../explanations` returns every issue with its explanation.
+
+- Set `TRUSAMPLE_ANTHROPIC_API_KEY` in `.env` to turn this on. Each request costs money,
+  and nothing is sent to Anthropic without one.
+- Claude receives the issues with their first 20 rows and values, the verified
+  requirements the run used, and matching research notes and passages. It never receives
+  the dataset, file names or user IDs.
+- Severity, evidence and rows always come from the validation results. Claude is not
+  asked for them, so it can't change them.
+- `app/explanation/checks.py` refuses an explanation with an unknown source, a number or
+  citation that was not supplied, or a claim that data was changed.
+- If Claude fails, the issues are marked `failed` and can be tried again. Findings and the
+  report are not affected.
+- Increase `PROMPT_VERSION` when the instructions change.
 
 ## Changing the database
 
