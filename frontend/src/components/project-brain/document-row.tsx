@@ -22,7 +22,7 @@ export function DocumentRow({ document, onOpen, onChanged }: DocumentRowProps) {
   const actions = useDocumentActions(document);
   const name = `${document.filename} v${document.version}`;
   return (
-    <li className="py-3.5 last:pb-0">
+    <li data-tour={`document-${document.id}`} className="py-3.5 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-56 gap-3">
           <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />

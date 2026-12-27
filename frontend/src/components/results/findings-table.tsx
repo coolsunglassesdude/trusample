@@ -24,6 +24,7 @@ export function FindingsTable({ findings, onOpen }: FindingsTableProps) {
         <div className="min-w-44">
           <button
             type="button"
+            data-tour={`finding-${finding.id}`}
             onClick={() => onOpen(finding.id)}
             className="text-left font-bold hover:text-brand hover:underline"
           >

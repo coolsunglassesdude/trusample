@@ -30,7 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         role="status"
-        className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-center sm:justify-end"
+        className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+var(--walkthrough-height,0px))] z-50 flex justify-center sm:justify-end"
       >
         {toast && (
           <p

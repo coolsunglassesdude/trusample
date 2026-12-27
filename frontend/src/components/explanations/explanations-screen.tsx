@@ -207,7 +207,10 @@ function ExplanationWorkspace({
                 },
               ]}
             />
-            <div className="space-y-3 rounded-xl border border-brand-accent/30 bg-brand-tint px-4 py-3.5 sm:px-5">
+            <div
+              data-tour="generate-explanations"
+              className="space-y-3 rounded-xl border border-brand-accent/30 bg-brand-tint px-4 py-3.5 sm:px-5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-72">
                   {generating

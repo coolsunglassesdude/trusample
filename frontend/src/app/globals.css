@@ -34,6 +34,11 @@
     color-scheme: light;
   }
 
+  /* Keeps focused controls clear of the demo walkthrough at the bottom of the window. */
+  html {
+    scroll-padding-bottom: calc(1rem + var(--walkthrough-height, 0px));
+  }
+
   body {
     background: #ffffff;
     color: var(--color-ink);

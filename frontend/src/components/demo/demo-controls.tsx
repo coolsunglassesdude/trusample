@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, ButtonLink } from "@/components/shared/button";
 import { ConfirmDialog, Modal } from "@/components/shared/dialog";
 import { useSubmission } from "@/hooks/use-submission";
+import { useWalkthroughPosition } from "@/hooks/use-walkthrough-position";
 import { routes } from "@/navigation/routes";
 import { demoMode } from "@/services";
 
@@ -13,6 +14,7 @@ export function DemoControls() {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const { submit, saving, failure } = useSubmission();
+  const [walkthrough, setWalkthrough] = useWalkthroughPosition();
 
   const reset = () =>
     // A full load drops every screen's cached copy of the old data.
@@ -45,6 +47,16 @@ export function DemoControls() {
         </p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button onClick={() => setConfirming(true)}>Reset Demo</Button>
+          {!walkthrough.open && (
+            <Button
+              onClick={() => {
+                setWalkthrough({ ...walkthrough, open: true });
+                setOpen(false);
+              }}
+            >
+              Show Walkthrough
+            </Button>
+          )}
           <Button data-autofocus variant="primary" onClick={() => setOpen(false)}>
             Continue Demo
           </Button>

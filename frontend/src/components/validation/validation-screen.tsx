@@ -385,9 +385,12 @@ function RunSettings({ projectId, setup, busy, onStarted }: RunSettingsProps) {
 
       <ConfirmedMappings projectId={projectId} setup={setup} />
 
-      <div className="sticky bottom-4 z-10 space-y-3">
+      <div className="sticky bottom-[calc(1rem+var(--walkthrough-height,0px))] z-10 space-y-3">
         {failure && <InlineError>{failure}</InlineError>}
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-accent/30 bg-brand-tint px-4 py-3 shadow-md sm:px-5">
+        <div
+          data-tour="run-validation"
+          className="flex items-center justify-between gap-3 rounded-xl border border-brand-accent/30 bg-brand-tint px-4 py-3 shadow-md sm:px-5"
+        >
           <p className="min-w-0 font-semibold break-words">{hint}</p>
           <Button
             variant="primary"

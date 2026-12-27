@@ -48,7 +48,11 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
   }
 
   return (
-    <section aria-labelledby="requirements" className="border-t border-line pt-5">
+    <section
+      aria-labelledby="requirements"
+      data-tour="requirements"
+      className="border-t border-line pt-5"
+    >
       <h3 id="requirements" className="font-bold">
         Methodology requirements
       </h3>

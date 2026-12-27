@@ -158,6 +158,7 @@ function ReportsContent({ projectId, runs, reports, onReportsChanged }: ReportsC
       <div className="relative">
         {completed.length > 0 && (
           <Button
+            data-tour="generate-report"
             variant="primary"
             onClick={() => openDraft(params.get("run"))}
             className="max-sm:mb-3 max-sm:w-full sm:absolute sm:top-1 sm:right-0 sm:h-8 sm:px-3 sm:text-[13px]"

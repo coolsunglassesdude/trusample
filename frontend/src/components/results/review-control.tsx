@@ -19,7 +19,7 @@ export function ReviewControl({ projectId, finding, onChange }: ReviewControlPro
   const name = useId();
   const { submit, saving, failure } = useSubmission();
   return (
-    <fieldset disabled={saving} aria-busy={saving || undefined}>
+    <fieldset data-tour="finding-review" disabled={saving} aria-busy={saving || undefined}>
       <legend className="font-bold">Your review</legend>
       <p className="mt-0.5 text-[13px] text-muted">
         This records your decision. The finding and the dataset stay as they are.

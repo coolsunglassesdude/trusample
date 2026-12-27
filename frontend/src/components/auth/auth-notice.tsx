@@ -21,10 +21,10 @@ export function AuthNotice() {
           password.
         </p>
         <Link
-          href={routes.dashboard}
+          href={routes.demo}
           className="mt-1.5 inline-block text-[13px] font-semibold text-brand hover:underline"
         >
-          Open TruSample without an account
+          Try Interactive Demo
         </Link>
       </div>
     </aside>

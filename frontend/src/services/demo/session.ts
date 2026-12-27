@@ -5,6 +5,8 @@ import { ServiceError } from "../errors";
  * see it and the browser drops it when the tab closes.
  */
 const SESSION_KEY = "trusample.demo.session";
+/** Everything the demo keeps in the tab starts with this. */
+const PREFIX = "trusample.demo.";
 
 export function readDemoSession(): string | null {
   if (typeof window === "undefined") return null;
@@ -25,10 +27,13 @@ export function requireDemoSession(): string {
 
 /** Ids start with the time, so files left behind by old sessions can be found by age. */
 export function openDemoSession(): void {
+  closeDemoSession();
   const id = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
   window.sessionStorage.setItem(SESSION_KEY, id);
 }
 
 export function closeDemoSession(): void {
-  window.sessionStorage.removeItem(SESSION_KEY);
+  for (const key of Object.keys(window.sessionStorage)) {
+    if (key.startsWith(PREFIX)) window.sessionStorage.removeItem(key);
+  }
 }

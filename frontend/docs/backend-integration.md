@@ -121,6 +121,9 @@ app screens in it. The demo stays simulated after a backend is connected.
 - The demo's services hold no reference to the application's services or storage. Work that is still
   running when the demo ends is refused.
 - `/demo/exit` ends the demo and deletes its data. Opening an account screen ends it too.
+- The guided walkthrough (`src/components/demo/walkthrough.tsx`) follows the sample dataset "Pot
+  Biomass Harvest" through the normal screens. It reads progress through `services` and never acts
+  for the visitor. `data-tour` attributes on a few controls only mark what it outlines.
 
 When the app screens are protected, let a tab in Demo Mode through without a session. The server
 cannot see the mode, because it is kept in the tab, so that check belongs in the browser. The
