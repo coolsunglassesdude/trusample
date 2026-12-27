@@ -148,6 +148,13 @@ class FileRepository:
         )
         return found, total or 0
 
+    def all_passages(self, file_id: uuid.UUID) -> Sequence[DocumentPassage]:
+        return self._session.scalars(
+            select(DocumentPassage)
+            .where(DocumentPassage.file_id == file_id)
+            .order_by(DocumentPassage.position)
+        ).all()
+
     def ids_of_type(self, file_types: Iterable[str]) -> Sequence[uuid.UUID]:
         """Files of these types in every project. For maintenance commands only."""
         return self._session.scalars(

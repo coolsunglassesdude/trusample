@@ -56,7 +56,8 @@ Uploading a PDF, Word (.docx) or text file also extracts its text into passages,
   on which PDF pages. Always show these to the researcher.
 - Documents over `TRUSAMPLE_MAX_DOCUMENT_PAGES` or `TRUSAMPLE_MAX_DOCUMENT_CHARACTERS` are
   refused as a whole, never cut short.
-- Extraction never creates methodology requirements.
+- Extraction never creates methodology requirements. A researcher asks for suggestions
+  (see below).
 
 Known limits. Do not claim that every scientific PDF is read reliably:
 
@@ -83,6 +84,24 @@ structured requirements (`project_brain/requirements.py` defines the allowed val
 - Activating a draft archives the previous active version. Archived versions never change.
 - Validation code should call `MethodologyService.get_verified()`.
 - Services in `project_brain/` own the transaction; their repositories never commit.
+
+## How requirements are suggested from documents
+
+`POST …/methodology/versions/{version}/suggestions` with a `source_file_id` searches that
+document's passages and adds what it finds to a draft.
+
+- Every result is `extracted` and `suggested`. It never counts until a researcher verifies
+  it, and a draft can't be activated while any suggestion is unreviewed.
+- `source_quote` is the exact sentence it came from. Show it beside the suggestion.
+- Fixed Python rules are used (`project_brain/candidates.py`), so nothing leaves the server
+  and the same document always gives the same result.
+- Searching again adds only what the draft doesn't have. Rejected ones don't come back.
+- `skipped_sections` lists what was not searched: introductions, results, discussions and
+  references describe other studies or outcomes, not the plan.
+
+Known limits: the rules only know common English wordings. They miss requirements written
+in other ways or in tables, and can misread a sentence. Finding nothing does not mean that
+the document has no requirements. "15 plants per group" and "twice daily" are not suggested.
 
 ## How research context works
 

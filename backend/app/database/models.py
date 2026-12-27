@@ -238,6 +238,8 @@ class MethodologyRequirement(Base):
     )
     source_page: Mapped[int | None]
     source_section: Mapped[str | None] = mapped_column(String(255))
+    # The sentence a suggestion was found in. Set by the server only.
+    source_quote: Mapped[str | None] = mapped_column(Text)
 
     review_status: Mapped[ReviewStatus] = mapped_column(_string_enum(ReviewStatus))
     reviewed_by: Mapped[str | None] = mapped_column(String(255))

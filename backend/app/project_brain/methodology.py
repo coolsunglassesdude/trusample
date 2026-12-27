@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,7 @@ from app.database.models import (
     utc_now,
 )
 from app.database.repositories import FileRepository
+from app.project_brain.candidates import find_candidates, requirement_key
 from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
 from app.project_brain.requirements import check_value, conflicting_kinds
 from app.project_brain.transactions import transaction
@@ -48,6 +50,13 @@ class RequirementView:
 class MethodologyView:
     version: MethodologyVersion
     requirements: list[RequirementView]
+
+
+@dataclass(frozen=True)
+class SuggestionResult:
+    added: list[RequirementView]
+    already_present: int  # found, but the draft has it already, even if rejected
+    skipped_sections: list[str]
 
 
 class MethodologyService:
@@ -163,6 +172,64 @@ class MethodologyService:
             self._methodologies.add(requirement)
         return self._views([requirement])[0]
 
+    def suggest_requirements(
+        self, ref: VersionRef, source_file_id: uuid.UUID, *, user_id: str
+    ) -> SuggestionResult:
+        """Add requirements found in a document's text to a draft, for review.
+
+        Nothing already in the draft is changed.
+        """
+        added = []
+        with self._editing(ref) as draft:
+            self._check_source(
+                ref.project_id,
+                RequirementOrigin.EXTRACTED,
+                source_file_id=source_file_id,
+                source_page=None,
+                source_section=None,
+            )
+            passages = self._files.all_passages(source_file_id)
+            if not passages:
+                raise InvalidError(
+                    "no_extracted_text",
+                    "No text has been extracted from this file. Use a PDF, Word or "
+                    "text file that was read successfully.",
+                )
+            search = find_candidates(passages)
+            present = {
+                requirement_key(r.kind, r.value)
+                for r in self._methodologies.list_requirements(draft.id)
+            }
+            now = utc_now()
+            for candidate in search.candidates:
+                if candidate.key in present:
+                    continue
+                requirement = MethodologyRequirement(
+                    methodology_version_id=draft.id,
+                    kind=candidate.kind,
+                    value=candidate.value,
+                    origin=RequirementOrigin.EXTRACTED,
+                    source_file_id=source_file_id,
+                    source_page=candidate.page,
+                    source_section=candidate.section,
+                    source_quote=candidate.quote,
+                    created_by=user_id,
+                    # Requirements are listed by time, so this keeps document order.
+                    created_at=now + timedelta(microseconds=len(added)),
+                )
+                _set_initial_review(requirement, user_id)
+                self._methodologies.add(requirement)
+                added.append(requirement)
+        logger.info(
+            "Suggested requirements version=%s file=%s added=%d",
+            draft.id, source_file_id, len(added),
+        )
+        return SuggestionResult(
+            self._views(added),
+            len(search.candidates) - len(added),
+            search.skipped_sections,
+        )
+
     def update_requirement(
         self, ref: VersionRef, requirement_id: uuid.UUID, changes: dict, *, user_id: str
     ) -> RequirementView:
@@ -185,6 +252,7 @@ class MethodologyService:
             ):
                 # The old page and section describe a different file.
                 source = dict.fromkeys(source)
+                requirement.source_quote = None
             source |= {field: changes[field] for field in source if field in changes}
             # Check before assigning, so the database never sees a bad reference.
             self._check_source(ref.project_id, requirement.origin, **source)
@@ -283,6 +351,7 @@ class MethodologyService:
                     source_file_id=original.source_file_id,
                     source_page=original.source_page,
                     source_section=original.source_section,
+                    source_quote=original.source_quote,
                     review_status=original.review_status,
                     reviewed_by=original.reviewed_by,
                     reviewed_at=original.reviewed_at,

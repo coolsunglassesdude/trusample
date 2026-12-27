@@ -13,6 +13,8 @@ from app.api.brain_schemas import (
     RequirementRecord,
     RequirementUpdate,
     ReviewRequest,
+    SuggestionRequest,
+    SuggestionResponse,
 )
 from app.api.dependencies import CurrentUserId, MethodologyDep, ProjectAccess
 from app.database.models import ReviewStatus
@@ -107,6 +109,27 @@ def add_requirement(
     """Add to a draft. Manual entries are verified; extracted ones need review."""
     return RequirementRecord.from_view(
         methodology.add_requirement(ref, **body.model_dump(), user_id=user_id)
+    )
+
+
+@router.post(
+    "/versions/{version}/suggestions",
+    status_code=201,
+    response_model=SuggestionResponse,
+)
+def suggest_requirements(
+    ref: Version,
+    user_id: CurrentUserId,
+    methodology: MethodologyDep,
+    body: SuggestionRequest,
+):
+    """Look for requirements in an uploaded document and add them to a draft.
+
+    Each one is only a suggestion until a researcher verifies it. Fixed rules are
+    used, so some requirements will be missed and some suggestions will be wrong.
+    """
+    return SuggestionResponse.from_result(
+        methodology.suggest_requirements(ref, body.source_file_id, user_id=user_id)
     )
 
 

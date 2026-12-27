@@ -14,7 +14,11 @@ from app.database.models import (
     ResearchKind,
     ReviewStatus,
 )
-from app.project_brain.methodology import MethodologyView, RequirementView
+from app.project_brain.methodology import (
+    MethodologyView,
+    RequirementView,
+    SuggestionResult,
+)
 from app.project_brain.overview import BrainOverview
 from app.project_brain.requirements import Label
 from app.project_brain.research import ResearchView
@@ -98,6 +102,7 @@ class RequirementRecord(_Record):
     source_file: SourceFile | None = None
     source_page: int | None
     source_section: str | None
+    source_quote: str | None  # the sentence a suggestion was found in
     review_status: ReviewStatus
     reviewed_by: str | None
     reviewed_at: UtcDatetime | None
@@ -111,6 +116,25 @@ class RequirementRecord(_Record):
             view.source_file, view.latest_source_version
         )
         return record
+
+
+class SuggestionRequest(_Request):
+    source_file_id: uuid.UUID
+
+
+class SuggestionResponse(BaseModel):
+    added: list[RequirementRecord]
+    already_present: int
+    # Not searched, because they describe other studies or outcomes.
+    skipped_sections: list[str]
+
+    @classmethod
+    def from_result(cls, result: SuggestionResult) -> "SuggestionResponse":
+        return cls(
+            added=[RequirementRecord.from_view(view) for view in result.added],
+            already_present=result.already_present,
+            skipped_sections=result.skipped_sections,
+        )
 
 
 class MethodologyVersionRecord(_Record):
