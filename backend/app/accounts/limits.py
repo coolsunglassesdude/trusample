@@ -35,19 +35,48 @@ SIGN_IN = Window(15)
 EMAILS = Window(60)
 
 
-def sign_in_limits(email: str, address: str) -> list[Limit]:
-    """Failed attempts. The strictest is per person and place, because a stranger could
-    otherwise lock someone out."""
+@dataclass(frozen=True)
+class Client:
+    """Who sends a request, as far as that can be told without a session."""
+
+    address: str
+    # From the cookie of a browser that signed in before; see AccountDevice.
+    device: str | None = None
+
+
+def sign_in_limits(email: str, address: str, device: str | None) -> list[Limit]:
+    """Failed attempts, and last all attempts.
+
+    ``device`` is a browser that this account signed in with before. It has limits of its
+    own, because a stranger could otherwise lock the account's owner out.
+    """
+    if device:
+        return [
+            Limit(_key("sign-in-with", device), 10),
+            Limit(_key("any-sign-in-with", device), 30),
+        ]
     return [
         Limit(_key("sign-in", email, address), 10),
         Limit(_key("sign-in", email), 50),
         Limit(_key("sign-in-from", address), 100),
+        Limit(_key("any-sign-in-from", address), 200),
     ]
 
 
-def email_limits(email: str, address: str) -> list[Limit]:
+def confirmation_limits(token: str, address: str) -> list[Limit]:
+    """Per link, so that failed sign-ins of strangers don't count here."""
     return [
-        Limit(_key("email", email), 5),
+        Limit(_key("confirm", token), 10),
+        Limit(_key("any-sign-in-from", address), 200),
+    ]
+
+
+def email_limits(email: str, address: str, device: str | None) -> list[Limit]:
+    if device:
+        return [Limit(_key("email-with", device), 5)]
+    return [
+        Limit(_key("email", email, address), 5),
+        Limit(_key("email", email), 20),
         Limit(_key("email-from", address), 50),
     ]
 

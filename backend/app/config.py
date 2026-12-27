@@ -13,10 +13,14 @@ _LOCAL = {"localhost", "127.0.0.1", "::1"}
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="TRUSAMPLE_", env_file=".env", extra="ignore"
+        env_prefix="TRUSAMPLE_",
+        env_file=".env",
+        extra="ignore",
+        hide_input_in_errors=True,  # it can be a password, and errors are logged
     )
 
-    database_url: str = "sqlite:///./var/trusample.db"
+    # Not shown, because it can hold a password.
+    database_url: str = Field(default="sqlite:///./var/trusample.db", repr=False)
     storage_dir: Path = Path("./var/originals")
 
     # "accounts" is the real one. "dev_header" trusts any caller, and is for local
@@ -78,19 +82,57 @@ class Settings(BaseSettings):
             raise ValueError("must be a full address, such as https://example.org")
         if url.query or url.fragment:
             raise ValueError("must not have anything after ? or #")
-        if url.scheme == "http" and url.hostname not in _LOCAL:
+        if url.scheme == "http" and not _is_local(value):
             raise ValueError("must start with https, except on this computer")
         return value.rstrip("/")
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _check_origins(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if value == "*":  # see _check_accounts
+                continue
+            url = urlsplit(value)
+            if (
+                url.scheme not in ("http", "https")
+                or not url.hostname
+                or value != f"{url.scheme}://{url.netloc}"
+            ):
+                raise ValueError(
+                    "each must be like https://example.org, with nothing after it"
+                )
+            if url.scheme == "http" and not _is_local(value):
+                raise ValueError("each must start with https, except on this computer")
+        return values
+
+    @model_validator(mode="after")
+    def _check_public(self) -> Self:
+        """Once any address is public, nothing meant for local development is left on."""
+        addresses = [self.frontend_url, self.api_url, *self.cors_origins]
+        if all(url == "*" or _is_local(url) for url in addresses):
+            return self
+        if self.auth_mode == "dev_header":
+            raise ValueError(
+                "auth_mode=dev_header trusts every caller, so all addresses must be on"
+                " this computer"
+            )
+        if self.email_mode == "log":
+            raise ValueError(
+                "email_mode=log shows links to anyone who can read the log, so all"
+                " addresses must be on this computer"
+            )
+        if _is_local(self.api_url):
+            raise ValueError(
+                "api_url must be this API's own https address, because the others are"
+                " not on this computer"
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_accounts(self) -> Self:
         if self.auth_mode == "accounts" and "*" in self.cors_origins:
             raise ValueError(
                 "cors_origins can't be * because browsers send the session"
-            )
-        if self.email_mode == "log" and urlsplit(self.api_url).hostname not in _LOCAL:
-            raise ValueError(
-                "email_mode=log shows links to anyone who can read the log"
             )
         if self.email_mode == "smtp":
             if not (self.smtp_host and self.email_from):
@@ -100,3 +142,7 @@ class Settings(BaseSettings):
             if self.smtp_security == "none" and self.smtp_host not in _LOCAL:
                 raise ValueError("smtp_security=none is only allowed on this computer")
         return self
+
+
+def _is_local(url: str) -> bool:
+    return urlsplit(url).hostname in _LOCAL

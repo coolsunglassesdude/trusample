@@ -395,15 +395,26 @@ uses the same key, client and reliability checks as the first endpoints.
   `credentials: "include"`, and its address must be in `TRUSAMPLE_CORS_ORIGINS`. Serve both
   from the same site, such as app.example.org and api.example.org.
 - Changes that another website asks the browser to make are refused (`check_origin`).
-- An account exists once its address is confirmed. Links work once: 24 hours for a
-  confirmation, 1 hour for a new password. A new password ends every session.
+- An account exists once its address is confirmed, with the link and the password from the
+  sign-up. Anyone can sign up with any address, so the link alone is not enough. Links work
+  once: 24 hours for a confirmation, 1 hour for a new password. A new password ends every
+  session.
 - The frontend has no pages behind these links yet, so `pages.py` serves two small ones
   under `/account`.
 - Passwords, links and sessions are stored as hashes only, and never logged.
 - No answer tells whether an address has an account. The job that sends the email decides
   whether there is anything to send, so the time of an answer doesn't tell either.
-- Per 15 minutes: 10 failed sign-ins per address and place, 50 per address, 100 per place.
-  Per hour: 5 emails per address, 50 per place.
+- Per 15 minutes: 10 failed sign-ins per address and place, 50 per address, 100 per place,
+  and 200 sign-ins of any kind per place. Per hour: 5 emails per address and place, 20 per
+  address, 50 per place.
+- A browser that an account signed in with has limits of its own, so that strangers can't
+  lock the owner out. A second cookie recognises it. That cookie signs nobody in.
+- At most 12 passwords are checked at once. More are refused with "Try again in a moment".
+- Without a session, a request may have 20 KB. With one, 1 MB, and only uploads may be as
+  large as `TRUSAMPLE_MAX_REQUEST_SIZE_BYTES`.
+- Once the frontend's or the API's address, or one in `TRUSAMPLE_CORS_ORIGINS`, is public,
+  the app doesn't start with `dev_header`, with emails in the log, or with an API address
+  that is missing or without https.
 - Behind a proxy, start uvicorn with `--forwarded-allow-ips` and the proxy's address.
   Otherwise everyone seems to come from the same place.
 

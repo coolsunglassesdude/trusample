@@ -43,7 +43,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   button.disabled = true;
   status.textContent = "";
-  const body = password ? { token, password: password.value } : { token };
+  const body = { token, password: password.value };
   try {
     const response = await fetch(form.dataset.url, {
       method: "POST",
@@ -87,7 +87,10 @@ $field
 </body>
 </html>
 """)
-_FIELD = """<label for="password">New password</label>
+_PASSWORD_FIELD = """<label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password"
+ maxlength="1000" required>"""
+_NEW_PASSWORD_FIELD = """<label for="password">New password</label>
 <input id="password" type="password" autocomplete="new-password" minlength="8"
  maxlength="1000" required>"""
 
@@ -109,7 +112,7 @@ _HEADERS = {
 }
 
 
-def _page(request: Request, *, field: str = "", **texts: str) -> HTMLResponse:
+def _page(request: Request, *, field: str, **texts: str) -> HTMLResponse:
     sign_in = f"{request.app.state.settings.frontend_url}/sign-in"
     values = {name: escape(text) for name, text in texts.items()}
     return HTMLResponse(
@@ -125,7 +128,8 @@ def verify_email_page(request: Request) -> HTMLResponse:
     return _page(
         request,
         title="Confirm your email address",
-        text="Press the button to create your TruSample account.",
+        text="Enter the password that you chose when you signed up.",
+        field=_PASSWORD_FIELD,
         button="Confirm Address",
         url="../api/v1/auth/confirm-email",
         done="Your address is confirmed. You can sign in now.",
@@ -138,7 +142,7 @@ def reset_password_page(request: Request) -> HTMLResponse:
         request,
         title="Choose a new password",
         text="Use at least 8 characters. You will be signed out everywhere.",
-        field=_FIELD,
+        field=_NEW_PASSWORD_FIELD,
         button="Save Password",
         url="../api/v1/auth/reset-password",
         done="Your password is changed. You can sign in now.",

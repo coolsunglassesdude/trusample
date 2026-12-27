@@ -937,8 +937,20 @@ class AccountSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AccountDevice(Base):
+    """A browser that an account signed in with. It proves nothing on its own, but keeps
+    strangers' failed attempts from counting against it."""
+
+    __tablename__ = "account_devices"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AccountAttempt(Base):
-    """A failed sign-in or a requested email. ``app/accounts/limits.py`` counts them."""
+    """A sign-in or a requested email. ``app/accounts/limits.py`` counts them."""
 
     __tablename__ = "account_attempts"
 

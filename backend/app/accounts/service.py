@@ -1,7 +1,9 @@
 """Accounts, sessions and emailed links.
 
 An account exists only once its address is confirmed. Until then, what was typed is kept
-with the emailed link, so a link always confirms the name and password it was sent for.
+with the emailed link. Anyone can sign up with any address, so confirming takes both the
+link and the password that was typed: only whoever signed up knows the one, and only the
+owner of the address gets the other.
 
 Passwords, links and sessions are stored as hashes only. Whether an address has an account
 is told to nobody but the owner of the address.
@@ -11,18 +13,23 @@ import hashlib
 import logging
 import secrets
 import uuid
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.accounts import limits
-from app.accounts.errors import NotAllowedError, NotAvailableError, NotSignedInError
+from app.accounts.errors import NotAvailableError, NotSignedInError
+from app.accounts.limits import Client
 from app.accounts.passwords import NO_PASSWORD, hash_password, is_password
 from app.config import Settings
 from app.database.models import (
     Account,
     AccountAttempt,
+    AccountDevice,
     AccountEmail,
     AccountEmailKind,
     AccountSession,
@@ -38,6 +45,14 @@ logger = logging.getLogger(__name__)
 SEND_EMAIL = "send_account_email"
 # How long a sign-up can still be confirmed with a new link.
 _PENDING = timedelta(days=7)
+DEVICE_DAYS = 180
+_MAX_DEVICES = 20  # per account; the oldest are forgotten
+
+
+@dataclass(frozen=True)
+class SignedIn:
+    session: str
+    device: str | None  # only if this browser was not known yet
 
 
 def hash_token(token: str) -> str:
@@ -53,9 +68,10 @@ class AccountService:
 
     # Signing up
 
-    def sign_up(self, *, name: str, email: str, password: str, address: str) -> None:
-        self._count_email(email, address)
-        password_hash = hash_password(password)
+    def sign_up(self, *, name: str, email: str, password: str, client: Client) -> None:
+        attempts = self._count_email(email, client)
+        with self._uncounted_if_busy(attempts):
+            password_hash = hash_password(password)
         with self._saving():
             if find_account(self._session, email):
                 self._add_email(AccountEmailKind.ALREADY_REGISTERED, email)
@@ -67,12 +83,12 @@ class AccountService:
                     password_hash=password_hash,
                 )
 
-    def resend_confirmation(self, *, email: str, address: str) -> None:
-        self._count_email(email, address)
+    def resend_confirmation(self, *, email: str, client: Client) -> None:
+        self._count_email(email, client)
         with self._saving():
             self._add_email(AccountEmailKind.CONFIRM, email)
 
-    def confirm(self, token: str) -> None:
+    def confirm(self, *, token: str, password: str, client: Client) -> None:
         """Create the account that the link was sent for."""
         link = self._link(AccountEmailKind.CONFIRM, token)
         account = Account(
@@ -81,39 +97,41 @@ class AccountService:
             name=link.name,
             password_hash=link.password_hash,
         )
+        limited = limits.confirmation_limits(token, client.address)
+        attempts = limits.record(self._session, limited, limits.SIGN_IN)
+        with self._uncounted_if_busy(attempts):
+            is_own = is_password(password, account.password_hash)
+        if not is_own:
+            raise InvalidError(
+                "wrong_password",
+                "This is not the password from the sign-up that this link is for. Try"
+                " again, or sign up again to get a new link.",
+            )
         code, message = (
             "already_confirmed",
             "This address is already confirmed. Sign in.",
         )
         with transaction(self._session, code, message):
-            if find_account(self._session, link.email):
+            if find_account(self._session, account.email):
                 raise ConflictError(code, message)
             self._session.add(account)
-            self._delete_emails(AccountEmailKind.CONFIRM, link.email)
+            self._delete_emails(AccountEmailKind.CONFIRM, account.email)
+            self._forget_attempts(attempts[:-1])
         logger.info("Account created id=%s", account.id)
 
     # Sessions
 
-    def sign_in(self, *, email: str, password: str, address: str) -> str:
-        """Return the token of a new session."""
-        limited = limits.sign_in_limits(email, address)
-        attempts = limits.record(self._session, limited, limits.SIGN_IN)
+    def sign_in(self, *, email: str, password: str, client: Client) -> SignedIn:
+        attempts, limited = self._count_sign_in(email, client)
         account = find_account(self._session, email)
-        pending = None if account else find_sign_up(self._session, email)
-        stored = (
-            (account or pending).password_hash if account or pending else NO_PASSWORD
-        )
+        stored = account.password_hash if account else NO_PASSWORD
         self._session.rollback()  # no transaction is open during the work
-        if not is_password(password, stored):
-            raise NotSignedInError(
-                "wrong_credentials", "The email address or password is not correct."
-            )
-        if account is None:
-            # Said only to someone who knows the password of the sign-up.
-            raise NotAllowedError(
-                "not_confirmed",
-                "Confirm your email address first, with the link in the email we sent.",
-            )
+        with self._uncounted_if_busy(attempts):
+            is_right = is_password(password, stored)
+        if not is_right or account is None:
+            # The same for a sign-up that is not confirmed. Anyone can sign up with any
+            # address, so a different answer would tell whether it has an account.
+            raise _credentials_error()
 
         token = secrets.token_urlsafe(32)
         now = utc_now()
@@ -126,9 +144,7 @@ class AccountService:
                 .execution_options(synchronize_session=False)
             ).rowcount
             if not is_current:
-                raise NotSignedInError(
-                    "wrong_credentials", "The email address or password is not correct."
-                )
+                raise _credentials_error()
             self._session.execute(
                 delete(AccountSession)
                 .where(AccountSession.expires_at <= now)
@@ -142,17 +158,12 @@ class AccountService:
                     expires_at=now + timedelta(days=self._settings.session_days),
                 )
             )
-            # Only failures count.
-            self._session.execute(
-                delete(AccountAttempt).where(
-                    or_(
-                        AccountAttempt.id.in_(attempts),
-                        AccountAttempt.key == limited[0].key,
-                    )
-                )
-            )
+            # Only failures count, except for the last limit.
+            self._forget_attempts(attempts[:-1], keys=[limited[0].key])
+            is_known = self._device_of(email, client) is not None
+            device = None if is_known else self._add_device(account.id)
         logger.info("Signed in account=%s", account.id)
-        return token
+        return SignedIn(token, device)
 
     def sign_out(self, token: str) -> None:
         with self._saving():
@@ -164,17 +175,20 @@ class AccountService:
 
     # Forgotten passwords
 
-    def request_password_reset(self, *, email: str, address: str) -> None:
-        self._count_email(email, address)
+    def request_password_reset(self, *, email: str, client: Client) -> None:
+        self._count_email(email, client)
         with self._saving():
             self._add_email(AccountEmailKind.RESET, email)
 
-    def reset_password(self, *, token: str, password: str, address: str) -> None:
-        """Choose a new password. This signs out everywhere."""
+    def reset_password(self, *, token: str, password: str) -> str:
+        """Choose a new password. This signs out everywhere.
+
+        Return a new device. Whoever has the link owns the address, so they can sign in
+        even while strangers use up its attempts.
+        """
         email = self._link(AccountEmailKind.RESET, token).email
         self._session.rollback()  # no transaction is open during the work
         password_hash = hash_password(password)
-        limited = [limit.key for limit in limits.sign_in_limits(email, address)[:2]]
         with self._saving():
             # Of simultaneous uses, only one deletes the link.
             if not self._delete_emails(
@@ -187,23 +201,93 @@ class AccountService:
             account.password_hash = password_hash
             self._session.flush()
             self._delete_emails(AccountEmailKind.RESET, email)
-            self._session.execute(
-                delete(AccountSession).where(AccountSession.account_id == account.id)
-            )
-            self._session.execute(
-                delete(AccountAttempt).where(AccountAttempt.key.in_(limited))
-            )
+            for table in (AccountSession, AccountDevice):
+                self._session.execute(
+                    delete(table).where(table.account_id == account.id)
+                )
+            device = self._add_device(account.id)
         logger.info("Password changed account=%s", account.id)
+        return device
 
     # Helpers
 
-    def _count_email(self, email: str, address: str) -> None:
+    def _device_of(self, email: str, client: Client) -> str | None:
+        """The hash of this browser's token, if the account signed in with it before."""
+        if not client.device:
+            return None
+        return self._session.scalar(
+            select(AccountDevice.token_hash)
+            .join(Account, Account.id == AccountDevice.account_id)
+            .where(
+                AccountDevice.token_hash == hash_token(client.device),
+                AccountDevice.expires_at > utc_now(),
+                Account.email == email,
+            )
+        )
+
+    def _add_device(self, account_id: uuid.UUID) -> str:
+        known = self._session.scalars(
+            select(AccountDevice.token_hash)
+            .where(AccountDevice.account_id == account_id)
+            .order_by(AccountDevice.created_at.desc())
+        ).all()
+        self._session.execute(
+            delete(AccountDevice)
+            .where(
+                or_(
+                    AccountDevice.expires_at <= utc_now(),
+                    AccountDevice.token_hash.in_(known[_MAX_DEVICES - 1 :]),
+                )
+            )
+            .execution_options(synchronize_session=False)
+        )
+        token, now = secrets.token_urlsafe(32), utc_now()
+        self._session.add(
+            AccountDevice(
+                token_hash=hash_token(token),
+                account_id=account_id,
+                created_at=now,
+                expires_at=now + timedelta(days=DEVICE_DAYS),
+            )
+        )
+        return token
+
+    def _count_sign_in(
+        self, email: str, client: Client
+    ) -> tuple[list[uuid.UUID], list[limits.Limit]]:
+        limited = limits.sign_in_limits(
+            email, client.address, self._device_of(email, client)
+        )
+        return limits.record(self._session, limited, limits.SIGN_IN), limited
+
+    def _forget_attempts(
+        self, ids: Collection[uuid.UUID], keys: Collection[str] = ()
+    ) -> None:
+        self._session.execute(
+            delete(AccountAttempt).where(
+                or_(AccountAttempt.id.in_(ids), AccountAttempt.key.in_(keys))
+            )
+        )
+
+    @contextmanager
+    def _uncounted_if_busy(self, attempts: Collection[uuid.UUID]) -> Iterator[None]:
+        try:
+            yield
+        except NotAvailableError:
+            with self._saving():
+                self._forget_attempts(attempts)
+            raise
+
+    def _count_email(self, email: str, client: Client) -> list[uuid.UUID]:
         if self._settings.email_mode == "disabled":
             raise NotAvailableError(
                 "email_not_configured",
                 "Email is not set up, so accounts can't be confirmed or reset yet.",
             )
-        limits.record(self._session, limits.email_limits(email, address), limits.EMAILS)
+        limited = limits.email_limits(
+            email, client.address, self._device_of(email, client)
+        )
+        return limits.record(self._session, limited, limits.EMAILS)
 
     def _add_email(self, kind: AccountEmailKind, email: str, **values) -> None:
         """Queue an email. Its link is only made when it is sent.
@@ -262,6 +346,14 @@ def find_sign_up(session: Session, email: str) -> AccountEmail | None:
         )
         .order_by(AccountEmail.created_at.desc())
         .limit(1)
+    )
+
+
+def _credentials_error() -> NotSignedInError:
+    return NotSignedInError(
+        "wrong_credentials",
+        "The email address or password is not correct, or the address is not confirmed"
+        " yet.",
     )
 
 

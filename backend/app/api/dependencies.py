@@ -8,7 +8,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.accounts import cookies
-from app.accounts.limits import network_of
+from app.accounts.limits import Client, network_of
 from app.accounts.service import AccountService, account_of
 from app.checks.service import DatasetRunService
 from app.config import Settings
@@ -95,8 +95,11 @@ def allow_accounts(request: Request, settings: SettingsDep) -> None:
     cookies.check_origin(request, settings)
 
 
-def get_client_address(request: Request) -> str:
-    return network_of(request.client and request.client.host)
+def get_client(request: Request, settings: SettingsDep) -> Client:
+    return Client(
+        address=network_of(request.client and request.client.host),
+        device=cookies.read_device(request, settings),
+    )
 
 
 def get_account_service(
@@ -105,7 +108,7 @@ def get_account_service(
     return AccountService(session, settings, request.app.state.jobs)
 
 
-ClientAddress = Annotated[str, Depends(get_client_address)]
+ClientDep = Annotated[Client, Depends(get_client)]
 AccountDep = Annotated[AccountService, Depends(get_account_service)]
 
 

@@ -70,6 +70,7 @@ class EmailInput(Schema):
 
 class ConfirmationInput(Schema):
     token: Token
+    password: Password
 
 
 class NewPasswordInput(Schema):

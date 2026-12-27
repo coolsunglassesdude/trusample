@@ -28,7 +28,8 @@ _TEXTS = {
         "Confirm your email address",
         (
             "Someone signed up for TruSample with this address. If it was you, open this link "
-            "to confirm it. The link works once, within 24 hours.\n\n{link}\n\n"
+            "to confirm it with the password that you chose. The link works once, within 24 "
+            "hours.\n\n{link}\n\n"
             "If it was not you, ignore this email. No account is created without the link."
         ),
     ),

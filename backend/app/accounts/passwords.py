@@ -7,11 +7,15 @@ import secrets
 import unicodedata
 from threading import BoundedSemaphore
 
+from app.accounts.errors import NotAvailableError
+
 # About 32 MB and a few tenths of a second per password. The cost is stored with each hash, so
 # it can be raised later without locking anyone out.
 _LOG_N, _R, _P = 15, 8, 3
-# Many sign-ins at once must not use up the memory.
+# Many sign-ins at once must not use up the memory, nor all threads that answer requests.
+# So 4 are worked on, 8 wait for about a second, and any more are refused at once.
 _slots = BoundedSemaphore(4)
+_places = BoundedSemaphore(12)
 
 
 def hash_password(password: str) -> str:
@@ -30,10 +34,17 @@ def _scrypt(password: str, salt: bytes, log_n: int, r: int, p: int) -> bytes:
     # The same letters can be typed in two ways, for example on a Mac and on Windows.
     text = unicodedata.normalize("NFC", password).encode()
     n = 2**log_n
-    with _slots:
-        return hashlib.scrypt(
-            text, salt=salt, n=n, r=r, p=p, maxmem=256 * n * r, dklen=32
+    if not _places.acquire(blocking=False):
+        raise NotAvailableError(
+            "busy", "Too many people are signing in right now. Try again in a moment."
         )
+    try:
+        with _slots:
+            return hashlib.scrypt(
+                text, salt=salt, n=n, r=r, p=p, maxmem=256 * n * r, dklen=32
+            )
+    finally:
+        _places.release()
 
 
 def _encode(value: bytes) -> str:

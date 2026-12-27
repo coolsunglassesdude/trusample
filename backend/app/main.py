@@ -55,6 +55,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logger.warning(
             "AUTH_MODE=dev_header trusts any X-User-Id header. Never deploy this."
         )
+    if settings.auth_mode == "accounts" and settings.api_url.startswith("http:"):
+        logger.warning(
+            "API_URL is on this computer, so sessions also work without https."
+            " Never deploy this."
+        )
     if settings.email_mode == "log":
         logger.warning("EMAIL_MODE=log writes emails to this log. Never deploy this.")
 
@@ -106,7 +111,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 @asynccontextmanager
 async def _run_background_jobs(app: FastAPI) -> AsyncIterator[None]:
     worker = JobWorker(
-        app.state.session_factory, app.state.jobs, threads=app.state.settings.job_workers
+        app.state.session_factory,
+        app.state.jobs,
+        threads=app.state.settings.job_workers,
     )
     worker.start()
     try:

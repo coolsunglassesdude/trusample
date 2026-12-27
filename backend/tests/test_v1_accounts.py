@@ -4,6 +4,7 @@ import random
 import re
 import smtplib
 from datetime import timedelta
+from threading import BoundedSemaphore
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,8 @@ from pydantic import ValidationError
 from sqlalchemy import event, func, select, update
 from test_v1_datasets import at_once
 
-from app.accounts import emails, limits, passwords
+from app.accounts import emails, passwords
+from app.accounts import limits as accounts_limits
 from app.accounts.limits import network_of
 from app.api.v1.auth_schemas import EmailInput
 from app.assign_projects import assign_projects
@@ -20,6 +22,7 @@ from app.config import Settings
 from app.database.models import (
     Account,
     AccountAttempt,
+    AccountDevice,
     AccountEmail,
     AccountSession,
     utc_now,
@@ -29,10 +32,15 @@ from app.jobs.worker import JobWorker
 ANA, BEN = "ana@example.org", "ben@example.org"
 PASSWORD, OTHER = "correct horse", "battery staple"
 FRONTEND = "http://localhost:3000"
-COOKIE = "trusample_session"
+COOKIE, DEVICE = "trusample_session", "trusample_device"
+PUBLIC = {
+    "api_url": "https://api.example.org",
+    "frontend_url": "https://app.example.org",
+}
 WRONG = {
     "code": "unauthenticated",
-    "message": "The email address or password is not correct.",
+    "message": "The email address or password is not correct, or the address is not"
+    " confirmed yet.",
 }
 OLD_LINK = {
     "code": "invalid",
@@ -55,8 +63,8 @@ class Accounts:
         self.worker = JobWorker(self.sessions, env.app.state.jobs)
         self.client = self.browser()
 
-    def browser(self):
-        return TestClient(self.env.app)
+    def browser(self, address="testclient"):
+        return TestClient(self.env.app, client=(address, 1))
 
     def post(self, path, status=204, client=None, headers=None, **body):
         response = (client or self.client).post(
@@ -81,7 +89,12 @@ class Accounts:
 
     def account(self, email=ANA, password=PASSWORD):
         self.sign_up(email, password)
-        self.post("confirm-email", token=self.link())
+        self.confirm(self.link(), password)
+
+    def confirm(self, token, password=PASSWORD, status=204, **options):
+        return self.post(
+            "confirm-email", status, token=token, password=password, **options
+        )
 
     def sign_in(self, email=ANA, password=PASSWORD, status=204, **options):
         return self.post("sign-in", status, email=email, password=password, **options)
@@ -137,7 +150,7 @@ def test_from_signing_up_to_signing_out(accounts):
     assert "http://localhost:8000/account/verify-email#" in email.text
     assert accounts.count(Account) == 0
 
-    accounts.post("confirm-email", token=accounts.link())
+    accounts.confirm(accounts.link())
     assert accounts.projects().status_code == 401  # confirming does not sign in
     accounts.sign_in("ANA@example.org")
     assert accounts.projects().json() == []
@@ -259,12 +272,14 @@ def test_a_password_is_always_compared(accounts, monkeypatch):
     assert len(compared) == 2
 
 
-def test_an_unconfirmed_address_can_not_sign_in(accounts):
-    accounts.sign_up()
-    assert accounts.sign_in(password=OTHER, status=401) == WRONG
-    error = accounts.sign_in(status=403)  # knows the password, so it may be told
-    assert error["code"] == "forbidden"
-    assert error["message"].startswith("Confirm your email address first")
+def test_signing_up_does_not_tell_whether_an_address_has_an_account(accounts):
+    """Sign up with someone's address and one's own password, and sign in with it."""
+    accounts.account(ANA)
+    accounts.sign_up(ANA, OTHER)
+    accounts.sign_up(BEN, OTHER)
+    accounts.work()
+    assert accounts.sign_in(ANA, OTHER, 401) == WRONG
+    assert accounts.sign_in(BEN, OTHER, 401) == WRONG  # not confirmed
     assert COOKIE not in accounts.client.cookies
 
 
@@ -274,8 +289,8 @@ def test_an_unconfirmed_address_can_not_sign_in(accounts):
 def test_a_link_works_once(accounts):
     accounts.sign_up()
     token = accounts.link()
-    accounts.post("confirm-email", token=token)
-    assert accounts.post("confirm-email", 422, token=token) == OLD_LINK
+    accounts.confirm(token)
+    assert accounts.confirm(token, status=422) == OLD_LINK
     token = accounts.reset_link()
     accounts.post("reset-password", token=token, password=OTHER)
     error = accounts.post("reset-password", 422, token=token, password="another one")
@@ -292,32 +307,46 @@ def test_links_expire_and_are_not_interchangeable(accounts):
         [left] = session.scalars(select(AccountEmail.expires_at))
         assert timedelta(hours=23) < left - utc_now().replace(tzinfo=None)
     accounts.change(AccountEmail, expires_at=utc_now() - timedelta(seconds=1))
-    assert accounts.post("confirm-email", 422, token=confirm) == OLD_LINK
+    assert accounts.confirm(confirm, status=422) == OLD_LINK
 
     accounts.post("resend-verification", email=ANA)  # still possible
-    accounts.post("confirm-email", token=accounts.link())
+    accounts.confirm(accounts.link())
     reset = accounts.reset_link()
-    assert accounts.post("confirm-email", 422, token=reset) == OLD_LINK
+    assert accounts.confirm(reset, status=422) == OLD_LINK
     accounts.change(AccountEmail, expires_at=utc_now() - timedelta(seconds=1))
     error = accounts.post("reset-password", 422, token=reset, password=OTHER)
     assert error == OLD_LINK
     for nonsense in ("", "x"):
-        assert accounts.post("confirm-email", 422, token=nonsense) == OLD_LINK
+        assert accounts.confirm(nonsense, status=422) == OLD_LINK
     accounts.sign_in()
 
 
-def test_a_link_confirms_the_password_it_was_sent_for(accounts):
-    """Whoever signs up later with the same address can't change that."""
+def test_a_link_only_confirms_ones_own_sign_up(accounts):
+    """A stranger signs up with the same address, hoping that its owner confirms it."""
     accounts.sign_up(password=PASSWORD)
     own = accounts.link()
     accounts.sign_up(password=OTHER, name="Mallory")
     others = accounts.link()
-    accounts.post("confirm-email", token=own)
-    assert accounts.post("confirm-email", 422, token=others) == OLD_LINK
+    accounts.post("resend-verification", email=ANA)  # repeats the stranger's
+    for token in (others, accounts.link()):
+        error = accounts.confirm(token, PASSWORD, 422)
+        assert error["message"].startswith("This is not the password")
+    assert accounts.count(Account) == 0
+
+    accounts.confirm(own)
+    assert accounts.confirm(others, OTHER, 422) == OLD_LINK
     assert accounts.sign_in(password=OTHER, status=401) == WRONG
     accounts.sign_in(password=PASSWORD)
     with accounts.sessions() as session:
         assert session.scalar(select(Account.name)) == "Ana"
+
+
+def test_guessing_the_password_of_a_link_is_limited(accounts):
+    accounts.sign_up()
+    token = accounts.link()
+    for _ in range(10):
+        accounts.confirm(token, OTHER, 422)
+    accounts.confirm(token, status=429)
 
 
 def test_an_old_sign_up_is_forgotten(accounts):
@@ -337,7 +366,7 @@ def test_simultaneous_uses_of_a_link(accounts):
     token = accounts.link()
     post = accounts.client.post
     url = "/api/v1/auth/confirm-email"
-    answers = at_once(4, lambda: post(url, json={"token": token}))
+    answers = at_once(4, lambda: post(url, json={"token": token, "password": PASSWORD}))
     statuses = [a.status_code for a in answers]
     assert statuses.count(204) == 1
     assert set(statuses) <= {204, 409, 422}
@@ -387,10 +416,12 @@ def test_the_cookie_can_not_be_read_or_sent_by_other_websites(make_accounts):
     accounts.account()
     body = {"email": ANA, "password": PASSWORD}
     response = accounts.client.post("/api/v1/auth/sign-in", json=body)
-    [cookie] = response.headers.get_list("set-cookie")
+    cookie, device = response.headers.get_list("set-cookie")
     name, *options = cookie.split("; ")
     assert re.fullmatch(COOKIE + r"=[\w-]{43}", name)
     assert set(options) == {"HttpOnly", "Max-Age=1209600", "Path=/", "SameSite=lax"}
+    assert device.startswith(DEVICE)
+    assert {"HttpOnly", "Path=/", "SameSite=lax"} < set(device.split("; "))
 
     secure = make_accounts(
         api_url="https://api.example.org", frontend_url="https://app.example.org",
@@ -399,9 +430,11 @@ def test_the_cookie_can_not_be_read_or_sent_by_other_websites(make_accounts):
     secure.client = TestClient(secure.env.app, base_url="https://api.example.org")
     secure.account()
     response = secure.client.post("/api/v1/auth/sign-in", json=body)
-    [cookie] = response.headers.get_list("set-cookie")
+    cookie, device = response.headers.get_list("set-cookie")
     assert cookie.startswith("__Host-trusample_session=")
     assert "; Secure" in cookie
+    assert device.startswith("__Host-trusample_device=")
+    assert "; Secure" in device
     assert secure.projects().status_code == 200
     # The unprotected name, which another website could have set, does not count.
     token = secure.client.cookies["__Host-trusample_session"]
@@ -427,7 +460,7 @@ def test_sessions_expire_and_are_replaced(accounts):
     "origin, allowed",
     [
         (FRONTEND, True),
-        ("https://other.example.org", True),  # listed in cors_origins
+        ("http://localhost:8080", True),  # listed in cors_origins
         ("http://testserver", True),  # the API's own pages
         ("https://evil.example", False),
         ("http://localhost:3001", False),
@@ -435,7 +468,7 @@ def test_sessions_expire_and_are_replaced(accounts):
     ],
 )
 def test_other_websites_can_not_act_for_someone(make_accounts, origin, allowed):
-    accounts = make_accounts(cors_origins=["https://other.example.org"])
+    accounts = make_accounts(cors_origins=["http://localhost:8080"])
     accounts.account()
     accounts.sign_in()
     headers = {"Origin": origin}
@@ -470,7 +503,7 @@ def test_guessing_a_password_is_limited(accounts):
     assert error == {"code": "unavailable", "message": TOO_MANY.format(15)}
     accounts.sign_in(BEN, status=401)  # others are not affected
 
-    elsewhere = TestClient(accounts.env.app, client=("203.0.113.9", 1))
+    elsewhere = accounts.browser("203.0.113.9")
     accounts.sign_in(client=elsewhere)  # nor is the owner, in another place
     accounts.change(AccountAttempt, created_at=utc_now() - timedelta(minutes=16))
     accounts.sign_in()
@@ -485,6 +518,117 @@ def test_only_failed_sign_ins_count(accounts):
     accounts.sign_in()
     for _ in range(9):
         accounts.sign_in(password=OTHER, status=401)
+
+
+def test_strangers_can_not_lock_someone_out(accounts):
+    accounts.account()
+    accounts.sign_in()  # this browser is known from now on
+    accounts.post("sign-out")
+    accounts.change(AccountAttempt, created_at=utc_now() - timedelta(hours=2))
+    for n in range(5):
+        stranger = accounts.browser(f"203.0.113.{n}")
+        for _ in range(10):
+            accounts.sign_in(password=OTHER, status=401, client=stranger)
+        for _ in range(4):
+            accounts.post("request-password-reset", email=ANA, client=stranger)
+    new = accounts.browser("198.51.100.1")
+    accounts.sign_in(status=429, client=new)
+    accounts.post("request-password-reset", 429, email=ANA, client=new)
+
+    accounts.sign_in()
+    accounts.post("request-password-reset", email=ANA)
+
+
+def test_one_stranger_can_not_use_up_the_emails_of_someone(accounts):
+    accounts.account()
+    stranger = accounts.browser("203.0.113.1")
+    for _ in range(5):
+        accounts.post("request-password-reset", email=ANA, client=stranger)
+    accounts.post("request-password-reset", 429, email=ANA, client=stranger)
+    owner = accounts.browser("198.51.100.1")
+    accounts.post("request-password-reset", email=ANA, client=owner)
+
+
+def test_a_new_password_lets_the_owner_in_despite_strangers(accounts):
+    accounts.account()
+    for n in range(5):
+        for _ in range(10):
+            stranger = accounts.browser(f"203.0.113.{n}")
+            accounts.sign_in(password=OTHER, status=401, client=stranger)
+    accounts.sign_in(status=429)
+    accounts.post("reset-password", token=accounts.reset_link(), password=OTHER)
+    accounts.sign_in(password=OTHER)
+
+
+def test_a_known_browser_is_limited_too_and_only_for_its_account(accounts):
+    accounts.account(ANA)
+    accounts.account(BEN)
+    accounts.sign_in(ANA)
+    for _ in range(10):
+        accounts.sign_in(ANA, OTHER, 401)
+    accounts.sign_in(ANA, status=429)
+
+    for _ in range(10):  # nothing special for another account
+        accounts.sign_in(BEN, OTHER, 401)
+    accounts.sign_in(BEN, status=429)
+    device = accounts.client.cookies[DEVICE]
+    accounts.sign_in(ANA, client=accounts.browser("203.0.113.1"))
+    accounts.post("reset-password", token=accounts.reset_link(ANA), password=OTHER)
+    assert accounts.client.cookies[DEVICE] != device
+    with accounts.sessions() as session:  # the earlier ones are forgotten
+        assert session.scalar(select(func.count()).select_from(AccountDevice)) == 1
+
+
+def test_a_known_browser_is_not_signed_in(accounts):
+    accounts.account()
+    accounts.sign_in()
+    accounts.post("sign-out")
+    device = accounts.client.cookies[DEVICE]
+    assert accounts.projects().status_code == 401
+    headers = {"Cookie": f"{COOKIE}={device}"}
+    assert accounts.projects(headers=headers).status_code == 401
+
+
+def test_only_the_newest_browsers_are_remembered(accounts, monkeypatch):
+    monkeypatch.setattr("app.accounts.service._MAX_DEVICES", 3)
+    accounts.account()
+    for _ in range(5):
+        accounts.sign_in(client=accounts.browser())
+    assert accounts.count(AccountDevice) == 3
+    accounts.sign_in()
+    accounts.sign_in()  # known already
+    assert accounts.count(AccountDevice) == 3
+    accounts.change(AccountDevice, expires_at=utc_now() - timedelta(seconds=1))
+    accounts.sign_in()
+    assert accounts.count(AccountDevice) == 1
+
+
+def test_successful_sign_ins_are_limited_too(accounts):
+    accounts.account()
+    for _ in range(31):  # the first one makes the browser known
+        accounts.sign_in()
+    accounts.sign_in(status=429)
+    key = accounts_limits.sign_in_limits(BEN, "203.0.113.1", None)[-1].key
+    with accounts.sessions() as session:
+        session.add_all(AccountAttempt(key=key) for _ in range(200))
+        session.commit()
+    accounts.sign_in(status=429, client=accounts.browser("203.0.113.1"))
+
+
+def test_too_many_passwords_at_once_are_refused_and_not_counted(accounts, monkeypatch):
+    accounts.account()
+    before = accounts.count(AccountAttempt)
+    monkeypatch.setattr(passwords, "_places", BoundedSemaphore(1))
+    with passwords._places:
+        for _ in range(12):
+            error = accounts.sign_in(status=503)
+        assert error["code"] == "unavailable"
+        accounts.sign_up(BEN, status=503)
+        accounts.projects()  # others are answered
+    assert accounts.count(AccountAttempt) == before
+    accounts.sign_in()
+    with pytest.raises(ValueError):  # every place was given back
+        passwords._places.release()
 
 
 def test_simultaneous_guesses_are_limited_too(accounts):
@@ -514,10 +658,10 @@ def test_one_place_can_not_flood_many_addresses(accounts):
     for n in range(50):
         accounts.post("request-password-reset", email=f"u{n}@example.org")
     accounts.post("request-password-reset", 429, email="u50@example.org")
-    assert accounts.count(AccountAttempt) == 100  # refused ones are not kept
+    assert accounts.count(AccountAttempt) == 150  # refused ones are not kept
     accounts.change(AccountAttempt, created_at=utc_now() - timedelta(hours=2))
     accounts.post("request-password-reset", email="u50@example.org")
-    assert accounts.count(AccountAttempt) == 2
+    assert accounts.count(AccountAttempt) == 3
 
 
 def test_an_ipv6_network_counts_as_one_place():
@@ -525,7 +669,6 @@ def test_an_ipv6_network_counts_as_one_place():
     assert network_of("2001:db8::1") != network_of("2001:db8:0:1::1")
     assert network_of("203.0.113.9") == "203.0.113.9"
     assert network_of(None) == network_of("testclient") == "unknown"
-    assert limits.sign_in_limits(ANA, "1") != limits.sign_in_limits(ANA, "2")
 
 
 # What is accepted and what is kept
@@ -580,7 +723,7 @@ def test_nothing_secret_is_stored_or_logged(accounts, caplog):
     caplog.set_level("DEBUG")
     accounts.sign_up()
     confirm = accounts.link()
-    accounts.post("confirm-email", token=confirm)
+    accounts.confirm(confirm)
     accounts.sign_in()
     reset = accounts.reset_link()
     secrets = [PASSWORD, confirm, reset, accounts.client.cookies[COOKIE]]
@@ -633,7 +776,7 @@ def test_an_interrupted_email_is_sent_again_with_a_new_link(accounts, monkeypatc
     accounts.work()
     first, second = accounts.sent
     assert first.text != second.text
-    accounts.post("confirm-email", token=accounts.link())
+    accounts.confirm(accounts.link())
     with accounts.sessions() as session:  # used, so there is nothing to send
         emails.send(session, accounts.env.settings, email_id)
     assert len(accounts.sent) == 2
@@ -650,7 +793,7 @@ def test_a_failed_email_can_be_asked_for_again(accounts, monkeypatch, caplog):
     assert ANA not in caplog.text
     monkeypatch.setattr(emails, "deliver", working)
     accounts.post("resend-verification", email=ANA)
-    accounts.post("confirm-email", token=accounts.link())
+    accounts.confirm(accounts.link())
     accounts.sign_in()
 
 
@@ -706,7 +849,14 @@ def test_smtp(monkeypatch, security):
         {"api_url": "http://api.example.org"},
         {"frontend_url": "example.org"},
         {"frontend_url": "https://example.org/?a=1"},
-        {"api_url": "https://api.example.org", "email_mode": "log"},
+        {**PUBLIC, "email_mode": "log"},
+        {**PUBLIC, "auth_mode": "dev_header"},
+        {**PUBLIC, "api_url": "http://localhost:8000"},
+        {"auth_mode": "dev_header", "cors_origins": ["https://app.example.org"]},
+        {"cors_origins": ["https://app.example.org"]},  # api_url was forgotten
+        {**PUBLIC, "cors_origins": ["http://app.example.org"]},
+        {**PUBLIC, "cors_origins": ["null"]},
+        {**PUBLIC, "cors_origins": ["https://app.example.org/"]},
         {"email_mode": "smtp"},
         {"email_mode": "smtp", "smtp_host": "m", "email_from": "a@b.c", "smtp_user": "u"},
         {
@@ -718,6 +868,79 @@ def test_smtp(monkeypatch, security):
 def test_unsafe_settings_are_refused(options):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **options)
+
+
+def test_public_and_local_settings_are_accepted():
+    origins = ["https://app.example.org"]
+    Settings(_env_file=None, **PUBLIC, cors_origins=origins)
+    for mode in ("accounts", "dev_header"):
+        origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+        Settings(_env_file=None, auth_mode=mode, email_mode="log", cors_origins=origins)
+
+
+@pytest.mark.parametrize("wrong", [{"EMAIL_MODE": "smtp"}, {"SMTP_PORT": "SECRET-4"}])
+def test_errors_in_settings_show_no_secrets(monkeypatch, wrong):
+    values = {
+        "DATABASE_URL": "postgresql+psycopg://app:SECRET-1@db/x",
+        "SMTP_PASSWORD": "SECRET-2",
+        "ANTHROPIC_API_KEY": "SECRET-3",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(f"TRUSAMPLE_{name}", value)
+    assert "SECRET" not in repr(Settings(_env_file=None, smtp_user="u"))
+    for name, value in wrong.items():
+        monkeypatch.setenv(f"TRUSAMPLE_{name}", value)
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)
+    assert "SECRET" not in str(error.value)
+
+
+# Large requests
+
+
+def in_pieces(body):
+    return (body[i : i + 5000] for i in range(0, len(body), 5000))
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+@pytest.mark.parametrize("path", ["/api/v1/projects", "/api/projects"])
+def test_nothing_large_is_read_without_a_session(accounts, path, chunked):
+    received = 0
+
+    def pieces():
+        nonlocal received
+        for _ in range(1000):
+            received += 5000
+            yield b" " * 5000
+
+    for kind in ("application/json", "multipart/form-data; boundary=X"):
+        headers = {"Content-Type": kind, "X-User-Id": "alice"}
+        content = pieces() if chunked else b" " * 30_000
+        response = accounts.client.post(path, content=content, headers=headers)
+        assert response.status_code == 401
+        assert "Sign-in is required." in response.text
+
+
+def test_only_uploads_may_be_large(accounts):
+    accounts.account()
+    accounts.sign_in()
+    body = {"name": "P", "description": "", "category": "Other", "status": "active"}
+    project = accounts.client.post("/api/v1/projects", json=body).json()
+    json = {"Content-Type": "application/json"}
+    for size, status in ((500_000, 422), (1_000_001, 413)):
+        for content in (b" " * size, in_pieces(b" " * size)):
+            url = "/api/v1/projects"
+            response = accounts.client.post(url, content=content, headers=json)
+            assert response.status_code == status
+
+    url = f"/api/projects/{project['id']}/files"
+    files = [("files", ("a.csv", b"a,b\n" + b"1,2\n" * 300_000, "text/csv"))]
+    assert accounts.client.post(url, files=files).status_code == 201
+    headers = {"Origin": "https://evil.example"}
+    response = accounts.client.post(url, files=files, headers=headers)
+    assert (response.status_code, response.json()["detail"]["code"]) == (
+        403, "other_website",
+    )  # fmt: skip
 
 
 # The rest

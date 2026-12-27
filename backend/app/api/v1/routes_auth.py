@@ -7,7 +7,7 @@ the frontend must send requests with ``credentials: "include"``.
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.accounts import cookies
-from app.api.dependencies import AccountDep, ClientAddress, SettingsDep, allow_accounts
+from app.api.dependencies import AccountDep, ClientDep, SettingsDep, allow_accounts
 from app.api.v1.auth_schemas import (
     ConfirmationInput,
     CredentialsInput,
@@ -22,24 +22,27 @@ router = APIRouter(
 
 
 @router.post("/sign-up", status_code=204)
-def sign_up(accounts: AccountDep, address: ClientAddress, body: RegistrationInput):
+def sign_up(accounts: AccountDep, client: ClientDep, body: RegistrationInput):
     """The account exists once the link in the email is confirmed."""
     accounts.sign_up(
         name=body.name,
         email=body.email,
         password=body.password.get_secret_value(),
-        address=address,
+        client=client,
     )
 
 
 @router.post("/resend-verification", status_code=204)
-def resend_verification(accounts: AccountDep, address: ClientAddress, body: EmailInput):
-    accounts.resend_confirmation(email=body.email, address=address)
+def resend_verification(accounts: AccountDep, client: ClientDep, body: EmailInput):
+    accounts.resend_confirmation(email=body.email, client=client)
 
 
 @router.post("/confirm-email", status_code=204)
-def confirm_email(accounts: AccountDep, body: ConfirmationInput):
-    accounts.confirm(body.token)
+def confirm_email(accounts: AccountDep, client: ClientDep, body: ConfirmationInput):
+    """Takes the password from the sign-up too, because a stranger may have signed up."""
+    accounts.confirm(
+        token=body.token, password=body.password.get_secret_value(), client=client
+    )
 
 
 @router.post("/sign-in", status_code=204)
@@ -48,16 +51,18 @@ def sign_in(
     response: Response,
     settings: SettingsDep,
     accounts: AccountDep,
-    address: ClientAddress,
+    client: ClientDep,
     body: CredentialsInput,
 ):
     """Sets the session cookie."""
-    token = accounts.sign_in(
-        email=body.email, password=body.password.get_secret_value(), address=address
+    signed_in = accounts.sign_in(
+        email=body.email, password=body.password.get_secret_value(), client=client
     )
     if earlier := cookies.read_session(request, settings):
         accounts.sign_out(earlier)
-    cookies.set_session(response, settings, token)
+    cookies.set_session(response, settings, signed_in.session)
+    if signed_in.device:
+        cookies.set_device(response, settings, signed_in.device)
 
 
 @router.post("/sign-out", status_code=204)
@@ -71,16 +76,18 @@ def sign_out(
 
 
 @router.post("/request-password-reset", status_code=204)
-def request_password_reset(
-    accounts: AccountDep, address: ClientAddress, body: EmailInput
-):
-    accounts.request_password_reset(email=body.email, address=address)
+def request_password_reset(accounts: AccountDep, client: ClientDep, body: EmailInput):
+    accounts.request_password_reset(email=body.email, client=client)
 
 
 @router.post("/reset-password", status_code=204)
 def reset_password(
-    accounts: AccountDep, address: ClientAddress, body: NewPasswordInput
+    response: Response,
+    settings: SettingsDep,
+    accounts: AccountDep,
+    body: NewPasswordInput,
 ):
-    accounts.reset_password(
-        token=body.token, password=body.password.get_secret_value(), address=address
+    device = accounts.reset_password(
+        token=body.token, password=body.password.get_secret_value()
     )
+    cookies.set_device(response, settings, device)

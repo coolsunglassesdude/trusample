@@ -496,3 +496,27 @@ def test_accounts_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     command.downgrade(config, "0017")
     assert _contents(engine) == (tables, rows)
     engine.dispose()
+
+
+def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'devices.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0018")
+    engine = create_db_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO accounts (id, email, name, password_hash, created_at)"
+                " VALUES ('1', 'a@example.org', 'A', 'x', '2026-01-01')"
+            )
+        )
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0019")
+    new_tables, new_rows = _contents(engine)
+    assert new_tables - tables
+    assert new_rows == rows | {"account_devices": []}
+    command.downgrade(config, "0018")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()
