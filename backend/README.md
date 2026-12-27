@@ -275,9 +275,9 @@ first endpoints, under `/api/projects`, keep working as before.
 
 ### Connecting the frontend
 
-The frontend needs an adapter that implements its `Services` with the endpoints above. It
-isn't written into the frontend yet. The answers are exactly the frontend's types, so the
-adapter only has to:
+The frontend's adapter, `frontend/src/services/api/index.ts` on the branch `frontend`,
+implements its `Services` with the endpoints above. The answers are exactly the frontend's
+types, so the adapter only has to:
 
 - send `credentials: "include"` with every request, and pass on `code` and `message` as a
   `ServiceError`. No answer at all is `unavailable`, and any other text is `unknown`.
