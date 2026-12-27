@@ -36,7 +36,13 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
     // Pressing the current choice again clears it.
     const decision = requirement.decision === choice ? "pending" : choice;
     submit(
-      () => services.documents.decideRequirement(document.id, requirement.id, decision),
+      () =>
+        services.documents.decideRequirement(
+          document.projectId,
+          document.id,
+          requirement.id,
+          decision,
+        ),
       onChange,
     );
   }
@@ -84,7 +90,7 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
 
       {open && (
         <>
-          <AddRequirement documentId={document.id} onChange={onChange} />
+          <AddRequirement document={document} onChange={onChange} />
           <VerifyMethodology document={document} onChange={onChange} />
         </>
       )}
@@ -153,13 +159,7 @@ function DecisionButtons({
   );
 }
 
-function AddRequirement({
-  documentId,
-  onChange,
-}: {
-  documentId: string;
-  onChange: (next: DocumentDetails) => void;
-}) {
+function AddRequirement({ document, onChange }: RequirementReviewProps) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<RequirementKind>("sample_size");
   const [statement, setStatement] = useState("");
@@ -183,7 +183,8 @@ function AddRequirement({
       return;
     }
     submit(
-      () => services.documents.addRequirement(documentId, { kind, statement }),
+      () =>
+        services.documents.addRequirement(document.projectId, document.id, { kind, statement }),
       (next) => {
         setOpen(false);
         setStatement("");
@@ -275,7 +276,7 @@ function VerifyMethodology({ document, onChange }: RequirementReviewProps) {
         onCancel={() => setConfirming(false)}
         onConfirm={() =>
           submit(
-            () => services.documents.verify(document.id),
+            () => services.documents.verify(document.projectId, document.id),
             (next) => {
               setConfirming(false);
               showToast("Methodology verified");

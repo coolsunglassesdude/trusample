@@ -2,6 +2,7 @@
 
 import { useSubmission } from "@/hooks/use-submission";
 import { services } from "@/services";
+import type { ReportSummary } from "@/types";
 import { saveFile } from "@/utils/files";
 
 export function useReportDownload() {
@@ -9,9 +10,9 @@ export function useReportDownload() {
   return {
     downloading: saving,
     failure,
-    download: (reportId: string) =>
+    download: ({ projectId, id }: ReportSummary) =>
       submit(
-        () => services.reports.download(reportId),
+        () => services.reports.download(projectId, id),
         (file) => saveFile(file.filename, file.content),
       ),
   };

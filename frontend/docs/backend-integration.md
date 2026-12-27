@@ -11,6 +11,9 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 4. Delete `src/services/mock/` and `src/components/demo/`, and remove `SampleDataButton` from
    `src/components/layout/app-shell.tsx`.
 
+Every call for a document, dataset, run, explanation or report includes the project id. An id that
+belongs to another project must fail with `not_found`.
+
 ## Capabilities needed (Screens 1 to 9 and accounts)
 
 | Capability | Contract | Notes |

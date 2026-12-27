@@ -51,16 +51,23 @@ export function DatasetScreen({ projectId, datasetId }: DatasetScreenProps) {
   const latest = versions.data?.find((item) => item.datasetId === datasetId && item.isLatest);
   const version = requested ?? latest?.version ?? null;
   const overview = useResource(
-    version === null ? null : `dataset:${datasetId}:${version}:${methodologyId ?? ""}`,
-    () => services.datasets.getOverview({ datasetId, version: version ?? 0, methodologyId }),
+    version === null
+      ? null
+      : `dataset:${projectId}:${datasetId}:${version}:${methodologyId ?? ""}`,
+    () =>
+      services.datasets.getOverview({
+        projectId,
+        datasetId,
+        version: version ?? 0,
+        methodologyId,
+      }),
   );
   usePolling(overview.data?.dataset.status === "processing", overview.reload);
 
-  const missing =
-    (versions.data && !latest) || (overview.data && overview.data.projectId !== projectId);
-  const error = missing
-    ? new ServiceError("not_found", "This dataset does not exist in this project.")
-    : (versions.error ?? overview.error);
+  const error =
+    versions.data && !latest
+      ? new ServiceError("not_found", "This dataset does not exist in this project.")
+      : (versions.error ?? overview.error);
 
   if (error) {
     return (
@@ -169,7 +176,7 @@ function DatasetContent({
   const [params, setParams] = useQueryParams();
   const panel = parseOption(params.get("panel"), PANELS);
   const closePanel = () => setParams({ panel: null });
-  const { dataset, inspection, log, researchSet } = overview;
+  const { projectId, dataset, inspection, log, researchSet } = overview;
 
   // The section a link points to does not exist until the dataset has loaded.
   useEffect(() => {
@@ -247,6 +254,7 @@ function DatasetContent({
         <WorkingCopyPanel
           open={panel === "working-copy"}
           onClose={closePanel}
+          projectId={projectId}
           dataset={dataset}
           inspection={inspection}
         />

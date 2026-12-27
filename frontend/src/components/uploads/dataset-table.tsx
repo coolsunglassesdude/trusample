@@ -111,7 +111,12 @@ export function DatasetTable({
             disabled={download.saving}
             onClick={() =>
               download.submit(
-                () => services.datasets.downloadOriginal(version.datasetId, version.version),
+                () =>
+                  services.datasets.downloadOriginal(
+                    projectId,
+                    version.datasetId,
+                    version.version,
+                  ),
                 (original) => saveFile(original.filename, original.content),
               )
             }

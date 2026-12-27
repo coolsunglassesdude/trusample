@@ -5,7 +5,13 @@ import { ServiceError } from "../errors";
 import { type MappingRecord, type MockDatabase, readDatabase, writeDatabase } from "./database";
 import { getOriginalFile, putFile } from "./file-store";
 import { simulateRequest, simulateTransfer } from "./network";
-import { buildOverview, loadWorkingCopy, requireVersion, type WorkingCopy } from "./preparation";
+import {
+  buildOverview,
+  loadWorkingCopy,
+  requireVersion,
+  type VersionSelection,
+  type WorkingCopy,
+} from "./preparation";
 import { processingDeadline } from "./processing";
 import { requireProject, selectDatasetVersions } from "./queries";
 import { createId, requireName, requireUpload, withActivity } from "./records";
@@ -38,8 +44,8 @@ function resolveDataset(db: MockDatabase, projectId: string, target: DatasetTarg
   };
 }
 
-async function readCopy({ datasetId, version }: DatasetSelection): Promise<WorkingCopy | null> {
-  const record = await simulateRequest(() => requireVersion(readDatabase(), datasetId, version));
+async function readCopy(selection: VersionSelection): Promise<WorkingCopy | null> {
+  const record = await simulateRequest(() => requireVersion(readDatabase(), selection));
   return record.status === "processed" ? loadWorkingCopy(record) : null;
 }
 
@@ -129,14 +135,10 @@ export const mockDatasets: DatasetService = {
     return { datasetId: dataset.id, name: dataset.name, version };
   },
 
-  async downloadOriginal(datasetId, version) {
-    const record = await simulateRequest(() => {
-      const found = readDatabase().datasetVersions.find(
-        (item) => item.datasetId === datasetId && item.version === version,
-      );
-      if (!found) throw new ServiceError("not_found", "This dataset version does not exist.");
-      return found;
-    });
+  async downloadOriginal(projectId, datasetId, version) {
+    const record = await simulateRequest(() =>
+      requireVersion(readDatabase(), { projectId, datasetId, version }),
+    );
     const sample = createSampleTable(datasetId, version);
     if (sample && record.format === "csv") {
       const content = new Blob([toCsv(sample)], { type: "text/csv" });
@@ -150,8 +152,8 @@ export const mockDatasets: DatasetService = {
     return buildOverview(readDatabase(), selection, copy);
   },
 
-  async listRows(datasetId, version, { page, pageSize }) {
-    const copy = await readCopy({ datasetId, version, methodologyId: null });
+  async listRows(projectId, datasetId, version, { page, pageSize }) {
+    const copy = await readCopy({ projectId, datasetId, version });
     if (!copy?.table) {
       throw new ServiceError("invalid", copy?.error ?? "This dataset is still being processed.");
     }

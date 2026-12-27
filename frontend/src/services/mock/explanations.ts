@@ -29,8 +29,12 @@ function selectStatus(db: MockDatabase, findingId: string): FindingExplanations 
   return { ...base, status: versions.length > 0 ? "completed" : "not_generated" };
 }
 
-export function selectExplanations(db: MockDatabase, runId: string): RunExplanations {
-  const results = selectResults(db, runId);
+export function selectExplanations(
+  db: MockDatabase,
+  projectId: string,
+  runId: string,
+): RunExplanations {
+  const results = selectResults(db, projectId, runId);
   return {
     ...results,
     explanations: results.findings.map((finding) => selectStatus(db, finding.id)),
@@ -49,12 +53,13 @@ function relatedPassages(passages: ResearchPassage[], column: string | null): Re
 }
 
 export const mockExplanations: ExplanationService = {
-  get: (runId) => simulateRequest(() => selectExplanations(readDatabase(), runId)),
+  get: (projectId, runId) =>
+    simulateRequest(() => selectExplanations(readDatabase(), projectId, runId)),
 
-  generate: (runId, findingIds) =>
+  generate: (projectId, runId, findingIds) =>
     simulateRequest(() => {
       const db = readDatabase();
-      const current = selectExplanations(db, runId);
+      const current = selectExplanations(db, projectId, runId);
       const requested = current.explanations.filter((item) => findingIds.includes(item.findingId));
       if (requested.length === 0) {
         throw new ServiceError("invalid", "Choose at least one finding to explain.");
@@ -81,7 +86,7 @@ export const mockExplanations: ExplanationService = {
           });
           return;
         }
-        const { finding } = requireFinding(db, findingId);
+        const { finding } = requireFinding(db, projectId, findingId);
         const passages = relatedPassages(researchSet?.passages ?? [], finding.column);
         explanations.push({
           ...writeSampleExplanation(finding, passages, researchSet !== undefined),
@@ -109,23 +114,29 @@ export const mockExplanations: ExplanationService = {
         withActivity(
           next,
           "explanations_requested",
-          current.run.projectId,
+          projectId,
           runId,
           new Date(now).toISOString(),
         ),
       );
-      return selectExplanations(saved, runId);
+      return selectExplanations(saved, projectId, runId);
     }),
 
-  giveFeedback: (explanationId, { rating, note }) =>
+  giveFeedback: (projectId, explanationId, { rating, note }) =>
     simulateRequest(() => {
       const db = readDatabase();
-      const target = db.explanations.find((item) => item.id === explanationId);
+      const runIds = new Set(
+        db.runs.filter((run) => run.projectId === projectId).map((run) => run.id),
+      );
+      const target = db.explanations.find(
+        (item) => item.id === explanationId && runIds.has(item.runId),
+      );
       if (!target) throw new ServiceError("not_found", "This explanation does not exist.");
       const feedback = { rating, note: note.trim(), givenAt: new Date().toISOString() };
       const explanations = db.explanations.map((item) =>
         item.id === explanationId ? { ...item, feedback } : item,
       );
-      return selectExplanations(writeDatabase({ ...db, explanations }), target.runId);
+      const next = writeDatabase({ ...db, explanations });
+      return selectExplanations(next, projectId, target.runId);
     }),
 };

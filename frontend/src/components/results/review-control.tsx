@@ -9,12 +9,13 @@ import { cn } from "@/utils/cn";
 import { reviewStatusLabels } from "@/utils/labels";
 
 interface ReviewControlProps {
+  projectId: string;
   finding: Finding;
   onChange: (results: RunResults) => void;
 }
 
 /** The researcher's own status. It never touches what Python recorded. */
-export function ReviewControl({ finding, onChange }: ReviewControlProps) {
+export function ReviewControl({ projectId, finding, onChange }: ReviewControlProps) {
   const name = useId();
   const { submit, saving, failure } = useSubmission();
   return (
@@ -44,7 +45,10 @@ export function ReviewControl({ finding, onChange }: ReviewControlProps) {
                 value={status}
                 checked={selected}
                 onChange={() =>
-                  submit(() => services.validation.setReviewStatus(finding.id, status), onChange)
+                  submit(
+                    () => services.validation.setReviewStatus(projectId, finding.id, status),
+                    onChange,
+                  )
                 }
                 className="sr-only"
               />

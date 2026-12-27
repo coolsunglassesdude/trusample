@@ -174,6 +174,7 @@ function BrainContent({ projectId, documents, experiments, onChanged }: BrainCon
       </div>
 
       <DocumentPanel
+        projectId={projectId}
         documentId={selectedId}
         onClose={() => setParams({ document: null })}
         onChanged={onChanged}

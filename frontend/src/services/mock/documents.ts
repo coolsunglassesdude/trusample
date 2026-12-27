@@ -25,8 +25,12 @@ function replaceDocument(db: MockDatabase, next: DocumentRecord): MockDatabase {
 }
 
 /** Requirements can change only while a methodology version is waiting for review. */
-function requireOpenReview(db: MockDatabase, documentId: string): DocumentRecord {
-  const document = requireDocument(db, documentId);
+function requireOpenReview(
+  db: MockDatabase,
+  projectId: string,
+  documentId: string,
+): DocumentRecord {
+  const document = requireDocument(db, projectId, documentId);
   if (document.category !== "methodology" || document.status !== "needs_review") {
     throw new ServiceError("invalid", "This document is not open for review.");
   }
@@ -41,7 +45,8 @@ export const mockDocuments: DocumentService = {
       return selectDocuments(db, projectId);
     }),
 
-  get: (documentId) => simulateRequest(() => selectDocumentDetails(readDatabase(), documentId)),
+  get: (projectId, documentId) =>
+    simulateRequest(() => selectDocumentDetails(readDatabase(), projectId, documentId)),
 
   async upload({ projectId, category, experimentId, file }, onProgress) {
     requireUpload(file, category);
@@ -78,10 +83,10 @@ export const mockDocuments: DocumentService = {
     return document;
   },
 
-  reprocess: (documentId) =>
+  reprocess: (projectId, documentId) =>
     simulateRequest(() => {
       const db = readDatabase();
-      const document = requireDocument(db, documentId);
+      const document = requireDocument(db, projectId, documentId);
       if (document.verified) {
         throw new ServiceError("invalid", "A verified methodology version cannot be reprocessed.");
       }
@@ -93,13 +98,13 @@ export const mockDocuments: DocumentService = {
           processingUntil: processingDeadline(),
         }),
       );
-      return selectDocumentDetails(next, documentId);
+      return selectDocumentDetails(next, projectId, documentId);
     }),
 
-  async remove(documentId) {
+  async remove(projectId, documentId) {
     await simulateRequest(() => {
       const db = readDatabase();
-      const document = requireDocument(db, documentId);
+      const document = requireDocument(db, projectId, documentId);
       if (db.runs.some((run) => run.methodologyId === documentId)) {
         throw new ServiceError("invalid", "Validation runs refer to this document.");
       }
@@ -109,22 +114,22 @@ export const mockDocuments: DocumentService = {
         requirements: db.requirements.filter((item) => item.documentId !== documentId),
       };
       const now = new Date().toISOString();
-      writeDatabase(
-        withActivity(next, "document_deleted", document.projectId, document.filename, now),
-      );
+      writeDatabase(withActivity(next, "document_deleted", projectId, document.filename, now));
     });
     await deleteFile(documentId);
   },
 
-  async downloadOriginal(documentId) {
-    const document = await simulateRequest(() => requireDocument(readDatabase(), documentId));
+  async downloadOriginal(projectId, documentId) {
+    const document = await simulateRequest(() =>
+      requireDocument(readDatabase(), projectId, documentId),
+    );
     return getOriginalFile(document.id, document.filename);
   },
 
-  addRequirement: (documentId, input) =>
+  addRequirement: (projectId, documentId, input) =>
     simulateRequest(() => {
       const db = readDatabase();
-      requireOpenReview(db, documentId);
+      requireOpenReview(db, projectId, documentId);
       const statement = input.statement.trim();
       if (!statement) throw new ServiceError("invalid", "Describe the requirement.");
       const requirement: RequirementRecord = {
@@ -137,13 +142,13 @@ export const mockDocuments: DocumentService = {
         decision: "confirmed",
       };
       const next = writeDatabase({ ...db, requirements: [...db.requirements, requirement] });
-      return selectDocumentDetails(next, documentId);
+      return selectDocumentDetails(next, projectId, documentId);
     }),
 
-  decideRequirement: (documentId, requirementId, decision) =>
+  decideRequirement: (projectId, documentId, requirementId, decision) =>
     simulateRequest(() => {
       const db = readDatabase();
-      requireOpenReview(db, documentId);
+      requireOpenReview(db, projectId, documentId);
       const next = writeDatabase({
         ...db,
         requirements: db.requirements.map((item) =>
@@ -152,13 +157,13 @@ export const mockDocuments: DocumentService = {
             : item,
         ),
       });
-      return selectDocumentDetails(next, documentId);
+      return selectDocumentDetails(next, projectId, documentId);
     }),
 
-  verify: (documentId) =>
+  verify: (projectId, documentId) =>
     simulateRequest(() => {
       const db = readDatabase();
-      const document = requireOpenReview(db, documentId);
+      const document = requireOpenReview(db, projectId, documentId);
       const requirements = db.requirements.filter((item) => item.documentId === documentId);
       if (requirements.some((item) => item.decision === "pending")) {
         throw new ServiceError("invalid", "Decide on every requirement first.");
@@ -172,11 +177,11 @@ export const mockDocuments: DocumentService = {
         withActivity(
           next,
           "methodology_verified",
-          document.projectId,
+          projectId,
           `${document.filename} v${document.version}`,
           now,
         ),
       );
-      return selectDocumentDetails(saved, documentId);
+      return selectDocumentDetails(saved, projectId, documentId);
     }),
 };

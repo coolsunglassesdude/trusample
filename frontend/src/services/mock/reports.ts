@@ -39,8 +39,8 @@ function toDetails(record: ReportRecord): ReportDetails {
   return { ...toSummary(record), summary: ready ? summary : "", sections: ready ? sections : [] };
 }
 
-function requireReport(db: MockDatabase, reportId: string): ReportRecord {
-  const report = db.reports.find((item) => item.id === reportId);
+function requireReport(db: MockDatabase, projectId: string, reportId: string): ReportRecord {
+  const report = db.reports.find((item) => item.id === reportId && item.projectId === projectId);
   if (!report) throw new ServiceError("not_found", "This report does not exist.");
   return report;
 }
@@ -56,12 +56,13 @@ export const mockReports: ReportService = {
         .map(toSummary);
     }),
 
-  get: (reportId) => simulateRequest(() => toDetails(requireReport(readDatabase(), reportId))),
+  get: (projectId, reportId) =>
+    simulateRequest(() => toDetails(requireReport(readDatabase(), projectId, reportId))),
 
-  generate: (runId, type) =>
+  generate: (projectId, runId, type) =>
     simulateRequest(() => {
       const db = readDatabase();
-      const { run, explanations } = selectExplanations(db, runId);
+      const { run, explanations } = selectExplanations(db, projectId, runId);
       if (run.status !== "completed") {
         throw new ServiceError("invalid", "Reports are available once a run completes.");
       }
@@ -82,7 +83,7 @@ export const mockReports: ReportService = {
       };
       const report: ReportRecord = {
         ...request,
-        ...writeReport(db, request, explanations),
+        ...writeReport(db, projectId, request, explanations),
         status: "generating",
         completedAt: null,
         failureReason: null,
@@ -93,9 +94,9 @@ export const mockReports: ReportService = {
       return toSummary(report);
     }),
 
-  download: (reportId) =>
+  download: (projectId, reportId) =>
     simulateRequest(() => {
-      const report = requireReport(readDatabase(), reportId);
+      const report = requireReport(readDatabase(), projectId, reportId);
       if (report.status !== "ready") {
         throw new ServiceError("invalid", "This report is not ready to download.");
       }

@@ -148,13 +148,21 @@ function ValidationContent({
     ofDataset.find((item) => item.version === requested) ??
     ofDataset.find((item) => item.isLatest) ??
     versions[0];
-  const selection = { datasetId: selected.datasetId, version: selected.version, methodologyId };
+  const selection = {
+    projectId,
+    datasetId: selected.datasetId,
+    version: selected.version,
+    methodologyId,
+  };
 
-  const setup = useResource(`setup:${versionValue(selected)}:${methodologyId ?? ""}`, () =>
-    services.validation.getSetup(selection),
+  const setup = useResource(
+    `setup:${projectId}:${versionValue(selected)}:${methodologyId ?? ""}`,
+    () => services.validation.getSetup(selection),
   );
   usePolling(setup.data?.dataset.status === "processing", setup.reload);
-  const run = useResource(runId && `run:${runId}`, () => services.validation.getRun(runId ?? ""));
+  const run = useResource(runId && `run:${projectId}:${runId}`, () =>
+    services.validation.getRun(projectId, runId ?? ""),
+  );
   usePolling(isActive(run.data), run.reload);
 
   const datasetRuns = runs.filter((item) => item.dataset.datasetId === selected.datasetId);
@@ -328,6 +336,7 @@ function RunSettings({ projectId, setup, busy, onStarted }: RunSettingsProps) {
     submit(
       () =>
         services.validation.start({
+          projectId,
           datasetId: setup.dataset.datasetId,
           version: setup.dataset.version,
           methodologyId: setup.methodology?.documentId ?? null,

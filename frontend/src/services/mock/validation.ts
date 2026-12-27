@@ -22,13 +22,12 @@ interface Prepared {
 }
 
 async function prepare(selection: DatasetSelection): Promise<Prepared> {
-  const { datasetId, version } = selection;
-  const record = requireVersion(readDatabase(), datasetId, version);
+  const { projectId, datasetId, version } = selection;
+  const record = requireVersion(readDatabase(), selection);
   const copy = record.status === "processed" ? await loadWorkingCopy(record) : null;
   // Read again, because loading the copy gave other actions time to write.
   const db = readDatabase();
-  const dataset = db.datasets.find((item) => item.id === datasetId);
-  const summary = selectDatasetVersions(db, dataset?.projectId ?? "").find(
+  const summary = selectDatasetVersions(db, projectId).find(
     (item) => item.datasetId === datasetId && item.version === version,
   );
   if (!summary) throw new ServiceError("not_found", "This dataset does not exist.");
@@ -154,10 +153,12 @@ export const mockValidation: ValidationService = {
       failureReason: null,
       findings: replayFindings(prepared, enabled),
     };
-    return selectRunDetails(writeDatabase({ ...db, runs: [...db.runs, run] }), run.id);
+    const next = writeDatabase({ ...db, runs: [...db.runs, run] });
+    return selectRunDetails(next, run.projectId, run.id);
   },
 
-  getRun: (runId) => simulateRequest(() => selectRunDetails(readDatabase(), runId)),
+  getRun: (projectId, runId) =>
+    simulateRequest(() => selectRunDetails(readDatabase(), projectId, runId)),
 
   listRuns: (projectId) =>
     simulateRequest(() => {
@@ -166,13 +167,15 @@ export const mockValidation: ValidationService = {
       return selectRuns(db, projectId);
     }),
 
-  getResults: (runId) => simulateRequest(() => selectResults(readDatabase(), runId)),
+  getResults: (projectId, runId) =>
+    simulateRequest(() => selectResults(readDatabase(), projectId, runId)),
 
-  async getAffectedRows(id) {
+  async getAffectedRows(projectId, id) {
     const { record, rows } = await simulateRequest(() => {
       const db = readDatabase();
-      const { run, finding } = requireFinding(db, id);
-      return { record: requireVersion(db, run.datasetId, run.datasetVersion), rows: finding.rows };
+      const { run, finding } = requireFinding(db, projectId, id);
+      const { datasetId, datasetVersion: version } = run;
+      return { record: requireVersion(db, { projectId, datasetId, version }), rows: finding.rows };
     });
     const copy = await loadWorkingCopy(record);
     if (!copy.table) throw new ServiceError("unavailable", copy.error);
@@ -183,12 +186,12 @@ export const mockValidation: ValidationService = {
     };
   },
 
-  setReviewStatus: (id, status) =>
+  setReviewStatus: (projectId, id, status) =>
     simulateRequest(() => {
       const db = readDatabase();
-      const { run } = requireFinding(db, id);
+      const { run } = requireFinding(db, projectId, id);
       const others = db.reviews.filter((item) => item.findingId !== id);
       const next = writeDatabase({ ...db, reviews: [...others, { findingId: id, status }] });
-      return selectResults(next, run.id);
+      return selectResults(next, projectId, run.id);
     }),
 };

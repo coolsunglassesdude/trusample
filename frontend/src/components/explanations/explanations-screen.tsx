@@ -24,7 +24,7 @@ import { useQueryParams } from "@/hooks/use-query-params";
 import { useResource } from "@/hooks/use-resource";
 import { useSubmission } from "@/hooks/use-submission";
 import { projectScreenHref, reportsHref, runHref } from "@/navigation/routes";
-import { ServiceError, services } from "@/services";
+import { services } from "@/services";
 import type { ExplanationStatus, FindingExplanations, RunExplanations } from "@/types";
 import { pluralize } from "@/utils/format";
 import type { Label } from "@/utils/labels";
@@ -34,23 +34,20 @@ import { FindingsNav } from "./findings-nav";
 
 export function ExplanationsScreen({ projectId, runId }: { projectId: string; runId: string }) {
   const { project } = useCurrentProject();
-  const run = useResource(`explanations:${runId}`, () => services.explanations.get(runId));
+  const run = useResource(`explanations:${projectId}:${runId}`, () =>
+    services.explanations.get(projectId, runId),
+  );
   usePolling(
     run.data?.explanations.some((item) => item.status === "generating") ?? false,
     run.reload,
   );
 
-  const error =
-    run.data && run.data.run.projectId !== projectId
-      ? new ServiceError("not_found", "This validation run does not exist in this project.")
-      : run.error;
-
-  if (error) {
+  if (run.error) {
     return (
       <>
         <PageHeader context={project.data?.name} title="AI Explanations" />
         <ErrorState
-          error={error}
+          error={run.error}
           onRetry={run.reload}
           action={
             <ButtonLink href={projectScreenHref(projectId, "explanations")}>
@@ -136,7 +133,7 @@ function ExplanationWorkspace({
 
   /** The only place that asks Claude for anything. Every caller is a button. */
   const generate = (findingIds: string[]) =>
-    submit(() => services.explanations.generate(run.id, findingIds), onChange);
+    submit(() => services.explanations.generate(projectId, run.id, findingIds), onChange);
 
   const selectedIndex = Math.max(
     0,

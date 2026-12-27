@@ -408,18 +408,26 @@ export function createSampleDatabase(now: Date = new Date()): MockDatabase {
   };
 
   // Written by the same code as any other report, from the records above.
-  const report = (id: string, runId: string, days: number): ReportRecord => {
+  const report = (
+    id: string,
+    projectId: string,
+    runId: string,
+    days: number,
+  ): ReportRecord => {
     const requestedAt = daysAgo(days);
     const request = { id, type: "validation" as const, version: 1, runId, requestedAt };
     return {
       ...request,
-      ...writeReport(db, request, []),
+      ...writeReport(db, projectId, request, []),
       status: "ready",
       completedAt: requestedAt,
       failureReason: null,
     };
   };
-  const reports = [report("RP-0001", "VR-0002", 58), report("RP-0002", "VR-0005", 11)];
+  const reports = [
+    report("RP-0001", "prj-perovskite-stability", "VR-0002", 58),
+    report("RP-0002", "prj-wheat-nitrogen", "VR-0005", 11),
+  ];
   return {
     ...db,
     reports,

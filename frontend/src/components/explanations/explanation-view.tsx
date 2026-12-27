@@ -107,7 +107,12 @@ export function ExplanationView({
               busy={busy}
             />
             <Sections explanation={explanation} />
-            <FeedbackForm key={explanation.id} explanation={explanation} onChange={onChange} />
+            <FeedbackForm
+              key={explanation.id}
+              projectId={projectId}
+              explanation={explanation}
+              onChange={onChange}
+            />
           </>
         )}
       </Card>

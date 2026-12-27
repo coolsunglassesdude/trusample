@@ -18,12 +18,13 @@ interface ResearchSetPanelProps {
 }
 
 export function ResearchSetPanel({ open, onClose, overview, onChange }: ResearchSetPanelProps) {
-  const { dataset, methodology, researchSet } = overview;
+  const { projectId, dataset, methodology, researchSet } = overview;
   const { submit, saving, failure } = useSubmission();
   const prepare = () =>
     submit(
       () =>
         services.datasets.prepareResearchSet({
+          projectId,
           datasetId: dataset.datasetId,
           version: dataset.version,
           methodologyId: methodology?.documentId ?? null,

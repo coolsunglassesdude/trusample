@@ -18,11 +18,12 @@ import { formatDateTime } from "@/utils/format";
 import { feedbackLabels } from "@/utils/labels";
 
 interface FeedbackFormProps {
+  projectId: string;
   explanation: Explanation;
   onChange: (next: RunExplanations) => void;
 }
 
-export function FeedbackForm({ explanation, onChange }: FeedbackFormProps) {
+export function FeedbackForm({ projectId, explanation, onChange }: FeedbackFormProps) {
   const saved = explanation.feedback;
   const [rating, setRating] = useState<FeedbackRating | null>(saved?.rating ?? null);
   const [note, setNote] = useState(saved?.note ?? "");
@@ -34,7 +35,7 @@ export function FeedbackForm({ explanation, onChange }: FeedbackFormProps) {
     event.preventDefault();
     if (!rating) return;
     submit(
-      () => services.explanations.giveFeedback(explanation.id, { rating, note }),
+      () => services.explanations.giveFeedback(projectId, explanation.id, { rating, note }),
       (next) => {
         showToast("Feedback saved");
         onChange(next);

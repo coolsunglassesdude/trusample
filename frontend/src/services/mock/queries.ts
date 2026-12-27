@@ -63,8 +63,12 @@ function toRunSummary(db: MockDatabase, run: RunRecord): ValidationRunSummary {
   };
 }
 
-export function selectRunDetails(db: MockDatabase, runId: string): ValidationRunDetails {
-  const run = db.runs.find((item) => item.id === runId);
+export function selectRunDetails(
+  db: MockDatabase,
+  projectId: string,
+  runId: string,
+): ValidationRunDetails {
+  const run = db.runs.find((item) => item.id === runId && item.projectId === projectId);
   if (!run) throw new ServiceError("not_found", "This validation run does not exist.");
   return {
     ...toRunSummary(db, run),
@@ -198,8 +202,14 @@ export function selectUploads(db: MockDatabase, projectId: string): RecentUpload
     .sort(byNewest((upload) => upload.uploadedAt));
 }
 
-export function requireDocument(db: MockDatabase, documentId: string): DocumentRecord {
-  const document = db.documents.find((item) => item.id === documentId);
+export function requireDocument(
+  db: MockDatabase,
+  projectId: string,
+  documentId: string,
+): DocumentRecord {
+  const document = db.documents.find(
+    (item) => item.id === documentId && item.projectId === projectId,
+  );
   if (!document) throw new ServiceError("not_found", "This document does not exist.");
   return document;
 }
@@ -220,9 +230,13 @@ export function selectDocuments(db: MockDatabase, projectId: string): DocumentSu
     .map((document) => toDocumentSummary(db, document));
 }
 
-export function selectDocumentDetails(db: MockDatabase, documentId: string): DocumentDetails {
+export function selectDocumentDetails(
+  db: MockDatabase,
+  projectId: string,
+  documentId: string,
+): DocumentDetails {
   return {
-    ...toDocumentSummary(db, requireDocument(db, documentId)),
+    ...toDocumentSummary(db, requireDocument(db, projectId, documentId)),
     requirements: db.requirements.filter((item) => item.documentId === documentId),
   };
 }

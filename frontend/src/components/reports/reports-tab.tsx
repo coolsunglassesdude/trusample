@@ -137,7 +137,7 @@ export function ReportsTab({ projectId, reports, runIds, onOpen, onGenerate }: R
         <IconButton
           label={`Download ${report.name}, version ${report.version}`}
           disabled={report.status !== "ready" || downloading}
-          onClick={() => download(report.id)}
+          onClick={() => download(report)}
           className="disabled:pointer-events-none disabled:opacity-40"
         >
           <Download aria-hidden className="size-4" />

@@ -150,10 +150,11 @@ type ReportContent = Pick<
 /** Reads the records once. Later reviews or explanations do not change a saved report. */
 export function writeReport(
   db: MockDatabase,
+  projectId: string,
   { id, type, version, runId, requestedAt }: ReportRequest,
   explanations: FindingExplanations[],
 ): ReportContent & { sizeBytes: number } {
-  const { run, findings, experimentName } = selectResults(db, runId);
+  const { run, findings, experimentName } = selectResults(db, projectId, runId);
   const { dataset, methodology } = run;
   const project = db.projects.find((item) => item.id === run.projectId);
   const file = db.datasetVersions.find(

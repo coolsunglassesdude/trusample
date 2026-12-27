@@ -78,18 +78,18 @@ export function FindingPanel({
         <div key={finding.id} className="space-y-6">
           <p>{finding.description}</p>
           <FindingFacts projectId={projectId} finding={finding} />
-          <AffectedRows finding={finding} />
-          <ReviewControl finding={finding} onChange={onChange} />
+          <AffectedRows projectId={projectId} finding={finding} />
+          <ReviewControl projectId={projectId} finding={finding} onChange={onChange} />
         </div>
       )}
     </DetailPanel>
   );
 }
 
-function AffectedRows({ finding }: { finding: Finding }) {
+function AffectedRows({ projectId, finding }: { projectId: string; finding: Finding }) {
   const { id, rows, column } = finding;
-  const affected = useResource(rows.length > 0 ? `affected:${id}` : null, () =>
-    services.validation.getAffectedRows(id),
+  const affected = useResource(rows.length > 0 ? `affected:${projectId}:${id}` : null, () =>
+    services.validation.getAffectedRows(projectId, id),
   );
   return (
     <section aria-labelledby="affected-rows">

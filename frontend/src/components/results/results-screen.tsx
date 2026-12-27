@@ -23,7 +23,7 @@ import { usePolling } from "@/hooks/use-polling";
 import { parseOption, useQueryParams } from "@/hooks/use-query-params";
 import { useResource } from "@/hooks/use-resource";
 import { projectScreenHref, reportsHref, runHref, validationHref } from "@/navigation/routes";
-import { ServiceError, services } from "@/services";
+import { services } from "@/services";
 import {
   type Finding,
   REVIEW_STATUSES,
@@ -48,22 +48,19 @@ import { FindingsTable } from "./findings-table";
 export function ResultsScreen({ projectId, runId }: { projectId: string; runId: string }) {
   const { project } = useCurrentProject();
   const showToast = useToast();
-  const results = useResource(`results:${runId}`, () => services.validation.getResults(runId));
+  const results = useResource(`results:${projectId}:${runId}`, () =>
+    services.validation.getResults(projectId, runId),
+  );
   const status = results.data?.run.status;
   const active = status === "queued" || status === "running";
   usePolling(active, results.reload);
 
-  const error =
-    results.data && results.data.run.projectId !== projectId
-      ? new ServiceError("not_found", "This validation run does not exist in this project.")
-      : results.error;
-
-  if (error) {
+  if (results.error) {
     return (
       <>
         <PageHeader context={project.data?.name} title="Validation Results" />
         <ErrorState
-          error={error}
+          error={results.error}
           onRetry={results.reload}
           action={
             <ButtonLink href={projectScreenHref(projectId, "results")}>

@@ -38,6 +38,9 @@ import type {
 /**
  * What the screens need from a backend, independent of how it is delivered.
  * These are frontend interfaces, not API endpoints: see docs/backend-integration.md.
+ *
+ * Documents, datasets, runs, explanations and reports are always asked for within their project.
+ * An id that belongs to another project must fail with `not_found`, like one that does not exist.
  */
 export interface Services {
   auth: AuthService;
@@ -129,25 +132,30 @@ export interface DocumentUpload {
 
 export interface DocumentService {
   list(projectId: string): Promise<DocumentSummary[]>;
-  get(documentId: string): Promise<DocumentDetails>;
+  get(projectId: string, documentId: string): Promise<DocumentDetails>;
   /**
    * Resolves once the file is stored; processing continues afterwards.
    * A file with the same name, category and experiment becomes a new version.
    */
   upload(input: DocumentUpload, onProgress: ProgressListener): Promise<ResearchDocument>;
   /** Must keep requirement decisions the researcher has already made. */
-  reprocess(documentId: string): Promise<DocumentDetails>;
+  reprocess(projectId: string, documentId: string): Promise<DocumentDetails>;
   /** Must refuse documents that validation runs refer to. */
-  remove(documentId: string): Promise<void>;
-  downloadOriginal(documentId: string): Promise<FileDownload>;
-  addRequirement(documentId: string, input: RequirementInput): Promise<DocumentDetails>;
+  remove(projectId: string, documentId: string): Promise<void>;
+  downloadOriginal(projectId: string, documentId: string): Promise<FileDownload>;
+  addRequirement(
+    projectId: string,
+    documentId: string,
+    input: RequirementInput,
+  ): Promise<DocumentDetails>;
   decideRequirement(
+    projectId: string,
     documentId: string,
     requirementId: string,
     decision: RequirementDecision,
   ): Promise<DocumentDetails>;
   /** Makes confirmed requirements available to strict validation and locks this version. */
-  verify(documentId: string): Promise<DocumentDetails>;
+  verify(projectId: string, documentId: string): Promise<DocumentDetails>;
 }
 
 export type DatasetTarget =
@@ -162,6 +170,7 @@ export interface DatasetUpload {
 
 /** One dataset version, read against one methodology version. */
 export interface DatasetSelection {
+  projectId: string;
   datasetId: string;
   version: number;
   /** Null lets the backend choose the methodology that fits best. */
@@ -173,10 +182,11 @@ export interface DatasetService {
   list(projectId: string): Promise<DatasetVersionSummary[]>;
   /** Resolves once the file is stored; processing continues afterwards. Never overwrites. */
   register(input: DatasetUpload, onProgress: ProgressListener): Promise<DatasetVersionRef>;
-  downloadOriginal(datasetId: string, version: number): Promise<FileDownload>;
+  downloadOriginal(projectId: string, datasetId: string, version: number): Promise<FileDownload>;
   getOverview(selection: DatasetSelection): Promise<DatasetOverview>;
   /** Rows of the working copy, in file order. */
   listRows(
+    projectId: string,
     datasetId: string,
     version: number,
     page: { page: number; pageSize: number },
@@ -201,39 +211,47 @@ export interface ValidationService {
   getSetup(selection: DatasetSelection): Promise<ValidationSetup>;
   /** Saves a new run and returns while it is still working. Never overwrites a run. */
   start(request: ValidationRequest): Promise<ValidationRunDetails>;
-  getRun(runId: string): Promise<ValidationRunDetails>;
+  getRun(projectId: string, runId: string): Promise<ValidationRunDetails>;
   /** Newest first, including runs still in progress. */
   listRuns(projectId: string): Promise<ValidationRunSummary[]>;
-  getResults(runId: string): Promise<RunResults>;
+  getResults(projectId: string, runId: string): Promise<RunResults>;
   /** The working copy rows a finding refers to, unchanged. */
-  getAffectedRows(findingId: string): Promise<AffectedRows>;
+  getAffectedRows(projectId: string, findingId: string): Promise<AffectedRows>;
   /** Records the researcher's status. The finding itself must stay as Python wrote it. */
-  setReviewStatus(findingId: string, status: ReviewStatus): Promise<RunResults>;
+  setReviewStatus(
+    projectId: string,
+    findingId: string,
+    status: ReviewStatus,
+  ): Promise<RunResults>;
 }
 
 export interface ExplanationService {
   /** Only reads. Opening a run must never ask Claude for anything. */
-  get(runId: string): Promise<RunExplanations>;
+  get(projectId: string, runId: string): Promise<RunExplanations>;
   /**
    * Asks Claude to explain these findings and returns while it is still working. Call it only
    * when the researcher asks. Findings that already have an explanation get a new version.
    */
-  generate(runId: string, findingIds: string[]): Promise<RunExplanations>;
+  generate(projectId: string, runId: string, findingIds: string[]): Promise<RunExplanations>;
   /** Attached to one version. Changes neither the explanation nor the finding. */
-  giveFeedback(explanationId: string, input: FeedbackInput): Promise<RunExplanations>;
+  giveFeedback(
+    projectId: string,
+    explanationId: string,
+    input: FeedbackInput,
+  ): Promise<RunExplanations>;
 }
 
 export interface ReportService {
   /** Newest first, every version included. */
   list(projectId: string): Promise<ReportSummary[]>;
-  get(reportId: string): Promise<ReportDetails>;
+  get(projectId: string, reportId: string): Promise<ReportDetails>;
   /**
    * Returns while the report is still being written. A run that already has a report of this type
    * gets a new version. Must refuse reports with explanations when the run has none.
    */
-  generate(runId: string, type: ReportType): Promise<ReportSummary>;
+  generate(projectId: string, runId: string, type: ReportType): Promise<ReportSummary>;
   /** The PDF, always with the content it had when it was generated. */
-  download(reportId: string): Promise<FileDownload>;
+  download(projectId: string, reportId: string): Promise<FileDownload>;
 }
 
 export interface ActivityQuery {

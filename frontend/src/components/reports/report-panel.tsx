@@ -15,7 +15,7 @@ import {
 import { usePolling } from "@/hooks/use-polling";
 import { useResource } from "@/hooks/use-resource";
 import { datasetHref, documentHref, runHref } from "@/navigation/routes";
-import { ServiceError, services } from "@/services";
+import { services } from "@/services";
 import type { ReportDetails, ReportSummary, ReportType } from "@/types";
 import { formatBytes, formatDateTime } from "@/utils/format";
 import { reportTypeLabels } from "@/utils/labels";
@@ -32,16 +32,12 @@ interface ReportPanelProps {
 }
 
 export function ReportPanel({ projectId, reportId, onClose, onGenerateAgain }: ReportPanelProps) {
-  const report = useResource(reportId && `report:${reportId}`, () =>
-    services.reports.get(reportId ?? ""),
+  const report = useResource(reportId && `report:${projectId}:${reportId}`, () =>
+    services.reports.get(projectId, reportId ?? ""),
   );
   usePolling(report.data?.status === "generating", report.reload);
   const { download, downloading, failure } = useReportDownload();
-  const data = report.data?.projectId === projectId ? report.data : undefined;
-  const error =
-    report.data && !data
-      ? new ServiceError("not_found", "This report does not exist in this project.")
-      : report.error;
+  const { data, error } = report;
 
   return (
     <DetailPanel
@@ -73,7 +69,7 @@ export function ReportPanel({ projectId, reportId, onClose, onGenerateAgain }: R
                 variant="primary"
                 busy={downloading}
                 disabled={data.status !== "ready"}
-                onClick={() => download(data.id)}
+                onClick={() => download(data)}
               >
                 {!downloading && <Download aria-hidden className="size-4" />}
                 Download Report

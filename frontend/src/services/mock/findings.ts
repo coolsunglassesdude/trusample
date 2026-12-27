@@ -11,18 +11,19 @@ import { type FindingRecord, generalRules } from "./sample-findings";
 /** Findings of an unfinished run stay hidden, as they would be with a real engine. */
 export function requireFinding(
   db: MockDatabase,
+  projectId: string,
   id: string,
 ): { run: RunRecord; finding: FindingRecord } {
   for (const run of db.runs) {
-    if (run.status !== "completed") continue;
+    if (run.projectId !== projectId || run.status !== "completed") continue;
     const finding = run.findings.find((_, index) => findingId(run, index) === id);
     if (finding) return { run, finding };
   }
   throw new ServiceError("not_found", "This finding does not exist.");
 }
 
-export function selectResults(db: MockDatabase, runId: string): RunResults {
-  const details = selectRunDetails(db, runId);
+export function selectResults(db: MockDatabase, projectId: string, runId: string): RunResults {
+  const details = selectRunDetails(db, projectId, runId);
   const record = db.runs.find((item) => item.id === runId);
   const experiment = db.experiments.find((item) => item.id === details.experimentId);
   const findings = record?.status === "completed" ? record.findings : [];

@@ -27,13 +27,17 @@ export type WorkingCopy =
 
 const workingCopies = new Map<string, WorkingCopy>();
 
+export type VersionSelection = Omit<DatasetSelection, "methodologyId">;
+
 export function requireVersion(
   db: MockDatabase,
-  datasetId: string,
-  version: number,
+  { projectId, datasetId, version }: VersionSelection,
 ): DatasetVersionRecord {
+  const dataset = db.datasets.find(
+    (item) => item.id === datasetId && item.projectId === projectId,
+  );
   const record = db.datasetVersions.find(
-    (item) => item.datasetId === datasetId && item.version === version,
+    (item) => item.datasetId === dataset?.id && item.version === version,
   );
   if (!record) throw new ServiceError("not_found", "This dataset version does not exist.");
   return record;
@@ -232,7 +236,7 @@ export function buildOverview(
   copy: WorkingCopy | null,
 ): DatasetOverview {
   const { datasetId, version } = selection;
-  const record = requireVersion(db, datasetId, version);
+  const record = requireVersion(db, selection);
   const dataset = db.datasets.find((item) => item.id === datasetId);
   const versions = dataset
     ? selectDatasetVersions(db, dataset.projectId).filter((item) => item.datasetId === datasetId)

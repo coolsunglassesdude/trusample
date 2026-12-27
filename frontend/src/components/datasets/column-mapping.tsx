@@ -21,11 +21,12 @@ interface ColumnMappingProps {
 
 /** Links columns to methodology variables. Nothing counts until the researcher confirms it. */
 export function ColumnMapping({ overview, onChange, onMethodologyChange }: ColumnMappingProps) {
-  const { dataset, methodology, methodologies, mappings, variables } = overview;
+  const { projectId, dataset, methodology, methodologies, mappings, variables } = overview;
   const { submit, saving, failure } = useSubmission();
   if (!methodology) return <NoMethodology overview={overview} />;
 
   const selection = {
+    projectId,
     datasetId: dataset.datasetId,
     version: dataset.version,
     methodologyId: methodology.documentId,

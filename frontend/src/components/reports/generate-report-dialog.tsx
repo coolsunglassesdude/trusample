@@ -62,7 +62,9 @@ function ReportForm({
   const [runId, setRunId] = useState(draft.runId);
   const [chosenType, setType] = useState(draft.type);
   const { submit, saving, failure } = useSubmission();
-  const run = useResource(`explanations:${runId}`, () => services.explanations.get(runId));
+  const run = useResource(`explanations:${projectId}:${runId}`, () =>
+    services.explanations.get(projectId, runId),
+  );
 
   const total = run.data?.findings.length ?? 0;
   const explained = run.data?.explanations.filter((item) => item.versions.length > 0).length ?? 0;
@@ -132,7 +134,9 @@ function ReportForm({
           variant="primary"
           busy={saving}
           disabled={!run.data}
-          onClick={() => submit(() => services.reports.generate(runId, type), onRequested)}
+          onClick={() =>
+            submit(() => services.reports.generate(projectId, runId, type), onRequested)
+          }
         >
           Generate Report
         </Button>

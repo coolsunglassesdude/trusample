@@ -18,15 +18,16 @@ import { RequirementReview } from "./requirement-review";
 import { useDocumentActions } from "./use-document-actions";
 
 interface DocumentPanelProps {
+  projectId: string;
   /** Null while the panel is closed. */
   documentId: string | null;
   onClose: () => void;
   onChanged: () => void;
 }
 
-export function DocumentPanel({ documentId, onClose, onChanged }: DocumentPanelProps) {
-  const details = useResource(documentId && `document:${documentId}`, () =>
-    services.documents.get(documentId ?? ""),
+export function DocumentPanel({ projectId, documentId, onClose, onChanged }: DocumentPanelProps) {
+  const details = useResource(documentId && `document:${projectId}:${documentId}`, () =>
+    services.documents.get(projectId, documentId ?? ""),
   );
   usePolling(details.data?.status === "processing", details.reload);
   const document = details.data;

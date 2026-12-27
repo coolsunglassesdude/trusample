@@ -15,11 +15,18 @@ const PAGE_SIZE = 20;
 interface WorkingCopyPanelProps {
   open: boolean;
   onClose: () => void;
+  projectId: string;
   dataset: DatasetVersionSummary;
   inspection: DatasetInspection;
 }
 
-export function WorkingCopyPanel({ open, onClose, dataset, inspection }: WorkingCopyPanelProps) {
+export function WorkingCopyPanel({
+  open,
+  onClose,
+  projectId,
+  dataset,
+  inspection,
+}: WorkingCopyPanelProps) {
   return (
     <DetailPanel
       open={open}
@@ -33,20 +40,21 @@ export function WorkingCopyPanel({ open, onClose, dataset, inspection }: Working
         </p>
       }
     >
-      <WorkingCopyRows dataset={dataset} inspection={inspection} />
+      <WorkingCopyRows projectId={projectId} dataset={dataset} inspection={inspection} />
     </DetailPanel>
   );
 }
 
 /** Mounted only while the panel is open, so rows load on demand. */
 function WorkingCopyRows({
+  projectId,
   dataset,
   inspection,
-}: Pick<WorkingCopyPanelProps, "dataset" | "inspection">) {
+}: Pick<WorkingCopyPanelProps, "projectId" | "dataset" | "inspection">) {
   const { datasetId, version } = dataset;
   const [page, setPage] = useState(1);
-  const rows = useResource(`rows:${datasetId}:${version}:${page}`, () =>
-    services.datasets.listRows(datasetId, version, { page, pageSize: PAGE_SIZE }),
+  const rows = useResource(`rows:${projectId}:${datasetId}:${version}:${page}`, () =>
+    services.datasets.listRows(projectId, datasetId, version, { page, pageSize: PAGE_SIZE }),
   );
   return (
     <div className="space-y-4">
