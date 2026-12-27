@@ -1,4 +1,4 @@
-"""Create a project for local testing, until a projects API exists.
+"""Create a project for local testing, without starting the server.
 
 Usage: python -m app.create_dev_project "Plant growth" alice
 """

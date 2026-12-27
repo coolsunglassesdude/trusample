@@ -18,6 +18,7 @@ from app.issues.service import IssueReportService
 from app.project_brain.experiments import ExperimentService
 from app.project_brain.methodology import MethodologyService
 from app.project_brain.overview import OverviewService
+from app.project_brain.projects import ProjectService
 from app.project_brain.research import ResearchService
 from app.validation.service import ValidationService
 
@@ -83,6 +84,10 @@ def get_ingestion_service(
     )
 
 
+def get_project_service(session: SessionDep) -> ProjectService:
+    return ProjectService(session)
+
+
 def get_experiment_service(session: SessionDep) -> ExperimentService:
     return ExperimentService(session)
 
@@ -136,6 +141,7 @@ def get_explanation_service(
 
 ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
+ProjectDep = Annotated[ProjectService, Depends(get_project_service)]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
 MethodologyDep = Annotated[MethodologyService, Depends(get_methodology_service)]
 ResearchDep = Annotated[ResearchService, Depends(get_research_service)]

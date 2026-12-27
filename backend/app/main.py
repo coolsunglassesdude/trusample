@@ -13,6 +13,7 @@ from app.api import (
     routes_experiments,
     routes_files,
     routes_methodology,
+    routes_projects,
     routes_research,
     routes_validation,
 )
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.add_exception_handler(BrainError, handle_brain_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
+    app.include_router(routes_projects.router)
     app.include_router(routes_files.router)
     app.include_router(routes_experiments.router)
     app.include_router(routes_methodology.router)

@@ -224,6 +224,15 @@ class ProjectSummary(_Record):
     created_at: UtcDatetime
 
 
+class ProjectCreate(_Request):
+    name: Label
+
+
+class ProjectList(BaseModel):
+    projects: list[ProjectSummary]
+    total: int
+
+
 class ExperimentOverview(ExperimentRecord):
     # The active version with verified requirements only; null if none is active.
     active_methodology: MethodologyDetail | None = None

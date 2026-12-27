@@ -27,6 +27,30 @@ class ProjectRepository:
     def get(self, project_id: uuid.UUID) -> Project | None:
         return self._session.get(Project, project_id)
 
+    def add(self, project: Project, *, member_id: str) -> None:
+        self._session.add(project)
+        self._session.flush()  # the membership refers to it
+        self._session.add(ProjectMember(project_id=project.id, user_id=member_id))
+
+    def list_for(
+        self, user_id: str, *, limit: int, offset: int
+    ) -> tuple[Sequence[Project], int]:
+        """Return one page of the user's projects, newest first, and the total."""
+        is_member = Project.id.in_(
+            select(ProjectMember.project_id).where(ProjectMember.user_id == user_id)
+        )
+        projects = self._session.scalars(
+            select(Project)
+            .where(is_member)
+            .order_by(Project.created_at.desc(), Project.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        total = self._session.scalar(
+            select(func.count()).select_from(Project).where(is_member)
+        )
+        return projects, total or 0
+
     def is_member(self, project_id: uuid.UUID, user_id: str) -> bool:
         return self._session.get(ProjectMember, (project_id, user_id)) is not None
 
