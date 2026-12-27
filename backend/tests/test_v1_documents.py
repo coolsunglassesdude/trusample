@@ -609,7 +609,8 @@ def test_other_users_and_projects_see_nothing(brain, other_project):
         assert error["message"] == "This project does not exist."
         error = brain.call(method, elsewhere + path, 404, **options)
         assert error["message"] == "This document does not exist."
-        assert brain.call(method, f"{base}/nonsense{path}", 404, **options)
+        error = brain.call(method, f"{base}/nonsense{path}", 404, **options)
+        assert error["message"] == "This document does not exist."
     brain.call("GET", base, 404, headers=BOB)
     files = {"file": ("plan.txt", PLAN)}
     data = {"category": "methodology"}

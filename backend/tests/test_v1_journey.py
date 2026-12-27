@@ -141,6 +141,17 @@ def test_a_second_person_reaches_nothing(lab, ben, records):
     assert lab.on({"id": records["document_id"]})["verified"] is True
 
 
+def test_an_address_of_the_wrong_form_says_what_is_missing(lab):
+    def missing(path):
+        return lab.call("GET", path, 404)["message"]
+
+    assert missing("/projects/nonsense") == "This project does not exist."
+    datasets = f"{lab.project}/datasets"
+    assert missing(f"{datasets}/x/versions/1") == "This dataset does not exist."
+    version = f"{datasets}/{uuid.uuid4()}/versions/x"
+    assert missing(version) == "This dataset version does not exist."
+
+
 def test_without_a_session_only_accounts_answer(accounts):  # noqa: F811
     app = accounts.env.app
     for path, methods in app.openapi()["paths"].items():

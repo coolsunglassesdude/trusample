@@ -67,7 +67,9 @@ def v1_validation_error(error: RequestValidationError) -> Response:
     first = error.errors()[0]
     place, *fields = first["loc"]
     if place == "path":
-        return v1_error(404)  # nothing can have an ID of the wrong form
+        # Nothing can have an ID of the wrong form.
+        name = str(fields[0]).removesuffix("_id").replace("version", "dataset version")
+        return v1_error(404, {"message": f"This {name} does not exist."})
     if first["type"] == "json_invalid" or not fields:
         return v1_error(422)
     if first["type"] == "value_error":  # written by us, as a whole sentence
