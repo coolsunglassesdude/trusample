@@ -33,11 +33,6 @@ export function Hero() {
               Explore Features
             </ButtonLink>
           </div>
-          {/* Remove when accounts and the validation backend are connected. */}
-          <p className="mt-6 max-w-md text-[13px] text-pretty text-muted">
-            TruSample is a preview that runs on sample projects. Accounts and checks on your own
-            data are not available yet.
-          </p>
         </div>
         <div className="relative">
           <div

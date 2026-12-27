@@ -105,9 +105,8 @@ Still to build with the backend:
 
 ## Landing page
 
-The landing page says what does not work yet. Update these texts when the backend supplies it:
+Some landing page texts say what does not work yet. Update them when the backend supplies it:
 
-- the note below the buttons in `src/components/landing/hero.tsx`
 - each `preview` text in `src/components/landing/faq.tsx`
 - Documentation, Support, Privacy Policy and Terms of Service in
   `src/components/landing/landing-footer.tsx`, which show as "Coming soon" until they have an `href`

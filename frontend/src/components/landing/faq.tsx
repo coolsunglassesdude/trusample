@@ -25,8 +25,6 @@ const questions: Question[] = [
     question: "What is TruSample?",
     answer:
       "TruSample is a workspace for checking the quality of research data. You keep a project's datasets and experimental methodology together, check the data against general quality rules and your own verified methodology, review each finding, and save the results as a report.",
-    preview:
-      "You can explore every step with sample projects. Accounts and checks on your own data are not available yet.",
   },
   {
     question: "Who is TruSample designed for?",
