@@ -1,19 +1,17 @@
 # Backend integration notes
 
-The frontend currently runs on a simulated backend in the browser. This file records what a real
-backend needs to supply. It lists capabilities, not endpoints: no API routes have been agreed yet.
+The app runs on the FastAPI backend in `backend/` (branch `backend`). This file records what the
+screens need from it. The endpoints are described in the backend's own README.
 
-## How to connect
+## How it is connected
 
-1. Write an adapter that implements `Services` from `src/services/contracts.ts`.
-2. Map every failure to a `ServiceError` code from `src/services/errors.ts`.
-3. Assign the adapter to `appServices` in `src/services/index.ts`. Screens need no changes.
-4. Remove `mockServices` and `previewStore` from `src/services/mock/`, which are then unused.
-5. Once uploaded documents are analysed, reword the two messages that say they are not yet: in
-   `src/components/project-brain/requirement-review.tsx` and
-   `src/components/datasets/research-set-panel.tsx`.
+- `src/services/api/index.ts` implements `Services` from `src/services/contracts.ts` with the
+  backend's `/api/v1` endpoints, and maps every failure to a `ServiceError`.
+- `src/services/index.ts` uses it for the app. `NEXT_PUBLIC_API_URL` sets the backend's address.
+- `src/services/mock/` is only for Demo Mode. See "Demo Mode" below.
 
-Keep the rest of `src/services/mock/`: Demo Mode runs on it. See "Demo Mode" below.
+A field that is new in a request must be added to the adapter too: it sends only fields that the
+backend knows, because the backend refuses any others.
 
 Every call for a document, dataset, run, explanation or report includes the project id. An id that
 belongs to another project must fail with `not_found`.
@@ -22,7 +20,7 @@ belongs to another project must fail with `not_found`.
 
 | Capability | Contract | Notes |
 | --- | --- | --- |
-| Accounts | `auth.*` | Not operational yet; see "Accounts" below |
+| Accounts | `auth.*` | See "Accounts" below |
 | Dashboard overview | `dashboard.getOverview` | Totals, recent projects, activity and runs. `issuesRequiringReview` follows the issue rule below |
 | List projects | `projects.list` | Includes counts and last activity; filtered in the browser |
 | Read a project | `projects.get` | Must report a missing project as `not_found` |
@@ -60,13 +58,13 @@ are being generated, the frontend reloads them every 1.5 seconds.
 Findings are exported as CSV and explanations as Markdown. Both files are built in the browser from
 loaded data. An explanation must name the model that wrote it in `generatedBy`.
 
-`fetch` cannot report upload progress in every browser. An adapter that needs a real progress bar can
-use `XMLHttpRequest` for the two upload calls.
+`fetch` cannot report upload progress in every browser, so the adapter uses `XMLHttpRequest` for the
+two upload calls.
 
 ### What the mock does and does not do
 
-- Outside Demo Mode it starts empty. Its records are in `localStorage` (`trusample.app.*`) and its
-  files in IndexedDB (`trusample.app.files`), for everyone who uses the same browser.
+- It serves Demo Mode only. Browsers that used the app before it was connected may still hold records
+  under `trusample.app.` in `localStorage` and files in IndexedDB. Nothing reads them any more.
 - It reads uploaded CSV files up to 5 MB for the preview, column profiles and mapping suggestions.
   It does not read workbooks or documents.
 - It never checks data. Runs on the sample datasets replay findings written for those tables in
@@ -95,28 +93,24 @@ should also check that the content matches the extension, which the frontend doe
 
 ## Accounts
 
-The Sign In, Sign Up, Forgot Password and Email Verification screens exist, but **authentication is
-not operational**. `src/services/mock/auth.ts` refuses every request, keeps nothing and sends no
-email. The nine app screens stay open to everyone and do not link to the account screens. The
-landing page at `/` does.
+- The session is a cookie that scripts cannot read. The adapter sends it with every request.
+- The app screens open without a session, but show "Sign in to continue" with a link instead of data.
+  The backend checks every request, so nothing depends on the screens.
+- "Sign Out" in the header ends the session and loads `/sign-in` afresh, so no data stays on screen.
+- Links in emails open two pages of the backend, which confirm an address or set a new password.
+  They need no screens here.
+- Both sides ask for at least 8 characters in a password.
 
-To connect it, implement `AuthService` and set `available` to `true`. The notice on the account
-screens then disappears.
+When a session ends while a screen is open, saving fails with "Sign-in is required." and no link.
+Loading the page again shows it.
 
-Still to build with the backend:
-
-- **`/reset-password`**: the page behind the link in the password-reset email, where a new password
-  is chosen. Until it exists, a reset cannot be completed.
-- Confirming the link in the verification email. Verification uses a link, not a code.
-- Sessions, sign-out, protecting the app screens, and a link to `/sign-in` when a request fails
-  with `unauthenticated`.
-- The final password rule. The frontend asks for at least 8 characters for now.
+`available` in `AuthService` is `true` for the backend, so the notice that accounts do not work is
+not shown.
 
 ## Demo Mode
 
 "Try Interactive Demo" on the landing page opens `/demo`, which starts a demo and shows the normal
-app screens in it. The demo stays simulated after a backend is connected. It is the only place with
-sample data.
+app screens in it. It stays simulated and is the only place with sample data.
 
 - `src/services/index.ts` chooses between `appServices` and the demo's services on every call.
   `auth` always comes from `appServices`, so a demo never signs anyone in.
@@ -129,13 +123,13 @@ sample data.
   Biomass Harvest" through the normal screens. It reads progress through `services` and never acts
   for the visitor. `data-tour` attributes on a few controls only mark what it outlines.
 
-When the app screens are protected, let a tab in Demo Mode through without a session. The server
-cannot see the mode, because it is kept in the tab, so that check belongs in the browser. The
-backend must still require a session for every request; the demo sends none.
+The demo sends no requests to the backend, so it needs no session. If the app screens are ever closed
+to visitors without one, let a tab in Demo Mode through. The server cannot see the mode, because it is
+kept in the tab, so that check belongs in the browser.
 
 ## Landing page
 
-The landing page describes the intended product, including parts that need the backend. Documentation,
+The landing page describes the intended product, including parts that do not exist yet. Documentation,
 Support, Privacy Policy and Terms of Service in `src/components/landing/landing-footer.tsx` show as
 "Coming soon" until they have an `href`.
 
@@ -147,7 +141,7 @@ Support, Privacy Policy and Terms of Service in `src/components/landing/landing-
 | What counts as an open finding or an issue requiring review? | Errors, warnings and needs-review findings in the latest completed run of each dataset, unless marked Reviewed or Not applicable. Information findings never count, but stay visible in the results |
 | Which files are accepted, and how large? | See "Upload rules" |
 | Can reports be deleted? | No. Every version is kept, including failed ones |
-| Is sign-in part of the MVP? | Only the screens. See "Accounts" |
+| Is sign-in part of the MVP? | Yes. See "Accounts" |
 
 ## Decisions to confirm
 

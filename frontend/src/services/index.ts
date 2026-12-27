@@ -1,12 +1,11 @@
+import { createApiServices } from "./api";
 import type { Services } from "./contracts";
 import { demoMode, demoServices } from "./demo";
-import { mockServices } from "./mock";
 
-/**
- * The application's services. To connect FastAPI, write an adapter that implements `Services`
- * and assign it here. Demo Mode keeps its simulated services and needs no change.
- */
-const appServices: Services = mockServices;
+/** The FastAPI backend. Demo Mode keeps its simulated services and never calls it. */
+const appServices: Services = createApiServices(
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1",
+);
 
 const current = () => (demoMode.isActive() ? demoServices : appServices);
 

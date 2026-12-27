@@ -13,6 +13,7 @@ import { cn } from "@/utils/cn";
 import { Breadcrumbs } from "./breadcrumbs";
 import { ProjectProvider } from "./project-context";
 import { Sidebar } from "./sidebar";
+import { SignOutButton } from "./sign-out-button";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useStoredFlag("trusample.sidebarCollapsed");
@@ -74,6 +75,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </IconButton>
               <Breadcrumbs />
               {demo === true && <DemoControls />}
+              {demo === false && <SignOutButton />}
             </div>
             <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               <div className="mx-auto max-w-7xl">{children}</div>

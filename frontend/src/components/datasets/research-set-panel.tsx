@@ -5,23 +5,10 @@ import { Button } from "@/components/shared/button";
 import { DetailPanel } from "@/components/shared/dialog";
 import { Passage } from "@/components/shared/passage";
 import { EmptyState, InlineError } from "@/components/shared/states";
-import { useDemoMode } from "@/hooks/use-demo-mode";
 import { useSubmission } from "@/hooks/use-submission";
 import { services } from "@/services";
 import type { DatasetOverview } from "@/types";
 import { formatDateTime, pluralize } from "@/utils/format";
-
-const noPassagesFound = {
-  title: "No passages found",
-  description:
-    "Nothing relevant was found in this project's research context. Explanations will have no supporting passages.",
-};
-
-const notAnalysed = {
-  title: "Research context not analysed yet",
-  description:
-    "Research documents you upload are stored, but their contents are not analysed yet. Document analysis will be available once the backend is connected. Until then, explanations will have no supporting passages.",
-};
 
 interface ResearchSetPanelProps {
   open: boolean;
@@ -33,7 +20,6 @@ interface ResearchSetPanelProps {
 export function ResearchSetPanel({ open, onClose, overview, onChange }: ResearchSetPanelProps) {
   const { projectId, dataset, methodology, researchSet } = overview;
   const { submit, saving, failure } = useSubmission();
-  const demo = useDemoMode();
   const prepare = () =>
     submit(
       () =>
@@ -88,8 +74,8 @@ export function ResearchSetPanel({ open, onClose, overview, onChange }: Research
         {researchSet?.passages.length === 0 && (
           <EmptyState
             icon={BookOpenText}
-            // Only the demo has research context that can be searched. Uploaded documents are not read.
-            {...(demo ? noPassagesFound : notAnalysed)}
+            title="No passages found"
+            description="Nothing relevant was found in this project's research context. Explanations will have no supporting passages."
           />
         )}
         {researchSet && researchSet.passages.length > 0 && (

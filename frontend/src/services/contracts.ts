@@ -64,8 +64,8 @@ export interface Registration extends Credentials {
 }
 
 /**
- * Accounts. Each call resolves only after the backend confirms it. How a session is kept, and how
- * emailed links are confirmed, is not decided yet: see docs/backend-integration.md.
+ * Accounts. Each call resolves only after the backend confirms it. The session is a cookie that
+ * scripts cannot read, and emailed links open pages of the backend.
  */
 export interface AuthService {
   /** False while no backend handles accounts. The screens then say so up front. */
@@ -73,6 +73,8 @@ export interface AuthService {
   signIn(credentials: Credentials): Promise<void>;
   /** Creates the account and sends the verification email. */
   signUp(registration: Registration): Promise<void>;
+  /** Ends the session of this browser. Succeeds when there is none. */
+  signOut(): Promise<void>;
   /** Must not reveal whether the address has an account. */
   requestPasswordReset(email: string): Promise<void>;
   /** Must not reveal whether the address has an account. */

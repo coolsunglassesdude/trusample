@@ -13,6 +13,7 @@ export const mockAuth: AuthService = {
   available: false,
   signIn: refuse("Sign-in is not available yet. You are not signed in."),
   signUp: refuse("Sign-up is not available yet. No account was created."),
+  signOut: refuse("Sign-out is not available here. You are not signed in."),
   requestPasswordReset: refuse("Password reset is not available yet. No email was sent."),
   resendVerification: refuse("Email delivery is not available yet. No email was sent."),
 };

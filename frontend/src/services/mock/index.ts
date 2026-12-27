@@ -17,10 +17,10 @@ import {
 } from "./queries";
 import { createId, requireName, withActivity } from "./records";
 import { createReports } from "./reports";
-import { type MockStore, previewStore } from "./store";
+import type { MockStore } from "./store";
 import { createValidation } from "./validation";
 
-/** SIMULATED BACKEND. Implements `Services` in the browser until FastAPI is connected. */
+/** SIMULATED BACKEND. Implements `Services` in the browser, for Demo Mode only. */
 
 function cleanProject(input: ProjectInput): ProjectInput {
   if (!PROJECT_STATUSES.includes(input.status)) {
@@ -159,5 +159,3 @@ export function createMockServices(store: MockStore): Services {
     reports: createReports(store),
   };
 }
-
-export const mockServices = createMockServices(previewStore);

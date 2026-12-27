@@ -1,8 +1,9 @@
 import { CircleAlert, type LucideIcon, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
+import { routes } from "@/navigation/routes";
 import type { ServiceError } from "@/services";
 import { cn } from "@/utils/cn";
-import { Button } from "./button";
+import { Button, ButtonLink } from "./button";
 
 interface EmptyStateProps {
   icon: LucideIcon;
@@ -40,6 +41,14 @@ interface ErrorStateProps {
 
 export function ErrorState({ error, onRetry, action }: ErrorStateProps) {
   const canRetry = onRetry && (error.code === "unavailable" || error.code === "unknown");
+  const next =
+    error.code === "unauthenticated" ? (
+      <ButtonLink href={routes.signIn} variant="primary">
+        Sign In
+      </ButtonLink>
+    ) : (
+      action
+    );
   return (
     <div
       role="alert"
@@ -48,7 +57,7 @@ export function ErrorState({ error, onRetry, action }: ErrorStateProps) {
       <CircleAlert aria-hidden className="size-6 text-error" strokeWidth={1.75} />
       <h2 className="mt-3 font-bold">{errorTitles[error.code]}</h2>
       <p className="mt-1 max-w-md text-gray-600">{error.message}</p>
-      {(canRetry || action) && (
+      {(canRetry || next) && (
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           {canRetry && (
             <Button onClick={onRetry}>
@@ -56,7 +65,7 @@ export function ErrorState({ error, onRetry, action }: ErrorStateProps) {
               Try again
             </Button>
           )}
-          {action}
+          {next}
         </div>
       )}
     </div>

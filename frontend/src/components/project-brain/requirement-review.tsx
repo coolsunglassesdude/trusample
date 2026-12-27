@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/shared/dialog";
 import { Field, Select, TextArea } from "@/components/shared/form";
 import { InlineError } from "@/components/shared/states";
 import { useToast } from "@/components/shared/toast";
+import { useDemoMode } from "@/hooks/use-demo-mode";
 import { useSubmission } from "@/hooks/use-submission";
 import { services } from "@/services";
 import {
@@ -29,6 +30,7 @@ interface RequirementReviewProps {
 /** The researcher decides which requirements may drive strict validation. */
 export function RequirementReview({ document, onChange }: RequirementReviewProps) {
   const { submit, saving, failure } = useSubmission();
+  const demo = useDemoMode();
   const { requirements } = document;
   const open = document.status === "needs_review";
 
@@ -56,7 +58,7 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
       <h3 id="requirements" className="font-bold">
         Methodology requirements
       </h3>
-      <p className="mt-1 text-muted">{describeReview(document)}</p>
+      <p className="mt-1 text-muted">{describeReview(document, demo === true)}</p>
 
       {requirements.length > 0 && (
         <ul className="mt-3 divide-y divide-line">
@@ -102,14 +104,19 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
   );
 }
 
-function describeReview({ status, verified, requirements }: DocumentDetails): string {
+function describeReview(
+  { status, verified, requirements }: DocumentDetails,
+  demo: boolean,
+): string {
   if (verified) {
     return "Verified by you. Confirmed requirements can drive strict validation, and this version is locked.";
   }
   if (status === "processing") return "Requirements appear here once processing finishes.";
   if (status === "failed") return "Processing failed, so no requirements are available.";
   if (requirements.length === 0) {
-    return "This document is stored, but its contents have not been analysed yet. Document analysis will be available once the backend is connected. Until then, add the requirements your data should be checked against.";
+    return demo
+      ? "Documents you upload in the demo are stored, but not read. Add the requirements your data should be checked against."
+      : "No requirements were found in this document. Add the ones your data should be checked against.";
   }
   return "Check each requirement against the document. Only the ones you confirm become validation rules.";
 }

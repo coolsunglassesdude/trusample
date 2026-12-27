@@ -168,23 +168,3 @@ export function createRecordStore(
 
   return { readDatabase, writeDatabase, clearRecords };
 }
-
-export function createEmptyDatabase(): MockDatabase {
-  return {
-    projects: [],
-    experiments: [],
-    documents: [],
-    requirements: [],
-    datasets: [],
-    datasetVersions: [],
-    mappings: [],
-    preparationLog: [],
-    researchSets: [],
-    runs: [],
-    reviews: [],
-    explanations: [],
-    explanationFailures: [],
-    reports: [],
-    activity: [],
-  };
-}
