@@ -12,3 +12,5 @@ pypdf>=7.4,<8
 # Lets pypdf read protected PDFs that open without a password.
 cryptography>=44
 anthropic>=2.25,<3
+# Writes the PDF reports, and brings the font they use.
+reportlab>=5,<6

@@ -884,6 +884,55 @@ class FindingExplanation(Base):
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ReportType(str, enum.Enum):
+    VALIDATION = "validation"
+    EXPLANATIONS = "explanations"
+    COMBINED = "combined"
+
+
+class ReportStatus(str, enum.Enum):
+    GENERATING = "generating"
+    READY = "ready"
+    FAILED = "failed"
+
+
+def report_code(number: int) -> str:
+    """How researchers see a report, such as RP-0007."""
+    return f"RP-{number:04d}"
+
+
+class Report(Base):
+    """What a run and its reviews looked like at one moment. Kept for ever."""
+
+    __tablename__ = "reports"
+    __table_args__ = (
+        UniqueConstraint("number", name="uq_reports_number"),
+        UniqueConstraint("run_id", "type", "version", name="uq_reports_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    number: Mapped[int]  # counts all reports; see ``report_code``
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"), index=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dataset_runs.id"))
+    type: Mapped[ReportType] = mapped_column(_string_enum(ReportType))
+    version: Mapped[int]  # among the reports of the same type about the same run
+    status: Mapped[ReportStatus] = mapped_column(_string_enum(ReportStatus))
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+
+    # Written when the report is requested, and never changed.
+    name: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    sections: Mapped[list] = mapped_column(JSON)
+
+    # The PDF. None until it is ready.
+    storage_key: Mapped[str | None] = mapped_column(String(255))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+
+    requested_by: Mapped[str] = mapped_column(String(255))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ActivityType(str, enum.Enum):
     PROJECT_CREATED = "project_created"
     PROJECT_UPDATED = "project_updated"

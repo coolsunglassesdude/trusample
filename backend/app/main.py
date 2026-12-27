@@ -40,6 +40,7 @@ from app.ingestion.storage import LocalOriginalStorage
 from app.jobs.queue import JobQueue
 from app.jobs.worker import JobWorker
 from app.project_brain.errors import BrainError
+from app.reports.service import register_report_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_explanation_jobs(
         app.state.jobs, app.state.storage, settings, app.state.claude
     )
+    register_report_jobs(app.state.jobs, app.state.storage)
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)

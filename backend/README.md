@@ -2,7 +2,8 @@
 
 FastAPI service. Implements file integration, the common ingestion pipeline,
 document text extraction, Project Brain (experimental methodology and research context),
-dataset inspection and column mapping, validation, and explanations by Claude.
+dataset inspection and column mapping, validation, explanations by Claude, and PDF
+reports.
 
 ## Run locally (PowerShell, from `backend/`)
 
@@ -256,6 +257,9 @@ first endpoints, under `/api/projects`, keep working as before.
 | `validation.setReviewStatus` | `PUT /projects/{id}/findings/{findingId}/review` |
 | `explanations.get`, `generate` | `GET`, `POST …/validation-runs/{runId}/explanations` |
 | `explanations.giveFeedback` | `PUT /projects/{id}/explanations/{explanationId}/feedback` |
+| `reports.list`, `get` | `GET /projects/{id}/reports`, `…/reports/{reportId}` |
+| `reports.generate` | `POST …/validation-runs/{runId}/reports` |
+| `reports.download` | `GET …/reports/{reportId}/pdf` |
 
 `app/workspace` works out every count from the stored records when it is asked for.
 
@@ -357,6 +361,20 @@ uses the same key, client and reliability checks as the first endpoints.
   asking again. An unreliable answer only fails its own finding.
 - Feedback belongs to one version, and changes nothing else.
 - Increase `RUN_PROMPT_VERSION` when the instructions change.
+
+### Reports
+
+`app/reports` describes a completed run in a PDF: its findings, its explanations, or both.
+
+- `content.py` writes everything the report says when it is requested, and it is saved with
+  the report. Later reviews, explanations and new names never change it.
+- A background job prints the saved content with `pdf.py` and stores the file under
+  `<project>/reports/` beside the original files. Downloads send that file.
+- Repeating a report adds a version. Versions count per run and type, and none is deleted.
+- Reports with explanations use the newest version of each, and need at least one.
+- At most 500 row numbers are listed per finding. Times are in UTC.
+- The font covers Western European letters, Greek and common symbols. Other characters are
+  printed as "?", and the PDF says so. The saved content keeps them.
 
 ## How background jobs work
 

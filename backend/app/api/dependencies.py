@@ -28,6 +28,7 @@ from app.project_brain.methodology import MethodologyService
 from app.project_brain.overview import OverviewService
 from app.project_brain.projects import ProjectService
 from app.project_brain.research import ResearchService
+from app.reports.service import ReportService
 from app.validation.service import ValidationService
 from app.workspace.service import WorkspaceService
 
@@ -225,6 +226,21 @@ def get_finding_explanation_service(
     )
 
 
+def get_report_service(
+    request: Request,
+    session: SessionDep,
+    versions: DatasetVersionDep,
+    runs: Annotated[DatasetRunService, Depends(get_dataset_run_service)],
+    explanations: Annotated[
+        FindingExplanationService, Depends(get_finding_explanation_service)
+    ],
+) -> ReportService:
+    state = request.app.state
+    return ReportService(
+        session, state.storage, versions, runs, explanations, state.jobs
+    )
+
+
 def get_document_service(
     request: Request, settings: SettingsDep, session: SessionDep
 ) -> DocumentService:
@@ -257,5 +273,6 @@ DatasetRunDep = Annotated[DatasetRunService, Depends(get_dataset_run_service)]
 FindingExplanationDep = Annotated[
     FindingExplanationService, Depends(get_finding_explanation_service)
 ]
+ReportDep = Annotated[ReportService, Depends(get_report_service)]
 DocumentDep = Annotated[DocumentService, Depends(get_document_service)]
 WorkspaceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]

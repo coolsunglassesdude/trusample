@@ -33,13 +33,17 @@ def receive(upload: UploadFile) -> Iterator[IncomingFile]:
 
 def send(file: ProjectFile, stream: BinaryIO) -> StreamingResponse:
     """The original, unchanged and under its own name."""
+    return send_as(file.original_filename, file.size_bytes, stream)
+
+
+def send_as(filename: str, size_bytes: int, stream: BinaryIO) -> StreamingResponse:
     return StreamingResponse(
         _chunks(stream),
         media_type="application/octet-stream",  # always saved, never opened as a page
         headers={
-            "Content-Length": str(file.size_bytes),
+            "Content-Length": str(size_bytes),
             "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{quote(file.original_filename, safe='')}"
+                f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
             ),
             "X-Content-Type-Options": "nosniff",
         },
