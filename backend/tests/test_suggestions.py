@@ -198,6 +198,21 @@ def test_page_section_and_quote_point_to_the_source():
     assert {c.quote for c in found} == {"Leaf area was recorded every 2 days."}
 
 
+@pytest.mark.parametrize(
+    "text, section",
+    [
+        ("Limits\n", "Limits"),
+        ("Methods\nLimits\n", "Limits"),  # a heading right under another one
+        ("  2.  Limits of \nthe  values \n", "2. Limits of the values"),
+    ],
+)
+def test_a_heading_is_not_part_of_the_sentence_below_it(text, section):
+    text += "Leaf area must be between 5\nand 60 cm²."
+    [candidate] = find_candidates([passage(text, section)]).candidates
+    assert candidate.value["variable"] == "Leaf area"
+    assert candidate.quote == "Leaf area must be between 5 and 60 cm²."
+
+
 def test_sections_about_other_work_or_results_are_skipped_and_reported():
     text = "A total of 50 plants were used."
     sections = [
@@ -257,7 +272,7 @@ def test_suggestions_wait_for_the_researcher(lab):  # noqa: F811
     assert first["source_file"]["id"] == file_id
     assert first["source_section"] == "Methods"
     assert first["source_quote"] == (
-        "Methods A total of 30 tomato plants were grown for six weeks."
+        "A total of 30 tomato plants were grown for six weeks."
     )
 
     # Nothing becomes authoritative by itself.

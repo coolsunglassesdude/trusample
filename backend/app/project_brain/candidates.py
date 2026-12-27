@@ -130,8 +130,10 @@ def _sentences(passages: Sequence[DocumentPassage]) -> Iterator[tuple[int, str]]
     # Lines in PDFs and text files usually wrap; in Word each one is a paragraph.
     is_word = all(p.page is None and p.line is None for p in passages)
     boundary = re.compile(rf"\n|{_BOUNDARY.pattern}") if is_word else _BOUNDARY
+    ends = {match.end() for match in boundary.finditer(text)}
+    ends |= {_heading_end(passages[0]), len(text)}
     start = 0
-    for end in [*(match.end() for match in boundary.finditer(text)), len(text)]:
+    for end in sorted(ends):
         while end - start > MAX_QUOTE_CHARACTERS:  # such as a table without full stops
             cut = text.rfind(" ", start, start + MAX_QUOTE_CHARACTERS) + 1
             cut = cut if cut > start else start + MAX_QUOTE_CHARACTERS
@@ -140,6 +142,17 @@ def _sentences(passages: Sequence[DocumentPassage]) -> Iterator[tuple[int, str]]
         if text[start:end].strip():
             yield start, text[start:end]
         start = end
+
+
+def _heading_end(passage: DocumentPassage) -> int:
+    """Where the text below the section's heading starts, or 0 without a heading.
+
+    A heading has no full stop, so it would be read as part of the first sentence.
+    """
+    words = (passage.section or "").split()
+    heading = r"\s+".join(map(re.escape, words))
+    match = re.search(rf"^[^\S\n]*{heading}[^\S\n]*\n", passage.text, re.MULTILINE)
+    return match.end() if words and match else 0
 
 
 def _page_at(passages: Sequence[DocumentPassage], position: int) -> int | None:

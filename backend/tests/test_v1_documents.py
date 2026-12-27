@@ -158,6 +158,23 @@ def test_every_format(brain, xlsx_bytes):
     assert context["status"] == "processed"
 
 
+def test_a_pdf_heading_is_not_part_of_a_requirement(brain):
+    pdf = make_pdf([
+        (50, 700, 14, "Measurements"),
+        (50, 680, 10, "Plant height \\(cm\\) and leaf area were measured"),
+        (50, 668, 10, "every 7 days."),
+        (50, 640, 14, "Limits"),
+        (50, 620, 10, "Plant height must be between 5 and 150 cm."),
+    ])  # fmt: skip
+    document = brain.processed("plan.pdf", pdf)
+    assert [(r["statement"], r["source"]) for r in document["requirements"]] == [
+        ("Plant height and leaf area", "Page 1, Measurements"),
+        ("Plant height and leaf area every 7 days", "Page 1, Measurements"),
+        ("Plant height in cm", "Page 1, Measurements"),
+        ("Plant height between 5 and 150 cm", "Page 1, Limits"),
+    ]
+
+
 def test_a_document_without_requirements_can_still_be_reviewed(brain):
     document = brain.processed(content=b"Plants are green.")
     assert (document["status"], document["requirements"]) == ("needs_review", [])
