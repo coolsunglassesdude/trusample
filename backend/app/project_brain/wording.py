@@ -43,6 +43,19 @@ MEASURE_UNIT = (
     r"percent|degrees Celsius)(?![\w/])"
 )
 
+# Symbols are case-sensitive: mM is not mm.
+_SYMBOL = (
+    r"(?:[µμnmckdMGh]?(?:g|m|l|L|M|mol|Pa|bar|V|A|W|J|N|Hz|s|S|T|eV|cal|Da|bp|U|IU)"
+    r"|t|ha|min|h|d|K|°\s?[CF]|%|‰|rpm|bpm|cpm|ppm|ppb|ppt|PSU|psu|NTU|ntu|mmHg|lux|lx|lm|"
+    r"dB|Ω|plants?|cells?|CFU)(?:[²³]|\^?-?[1-4]|⁻[¹²³])?"
+)
+_WORD_UNIT = (
+    r"(?i:(?:milli|centi|kilo|micro|nano)?(?:met(?:re|er)|gram|lit(?:re|er)|mole?)s?|"
+    r"seconds?|minutes?|hours?|days?|weeks?|months?|years?|"
+    r"hectares?|tonn?es?|percent|degrees(?: (?:Celsius|Fahrenheit))?)"
+)
+UNIT = rf"(?:{_WORD_UNIT}|{_SYMBOL}(?:(?:\s?[/·]\s?|\s){_SYMBOL}){{0,3}})(?![\w/])"
+
 
 def to_number(text: str) -> int | float:
     text = text.lower().replace("−", "-").replace("–", "-")

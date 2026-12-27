@@ -1,14 +1,13 @@
 """Project Brain documents and their review: the frontend's ``DocumentService``."""
 
 import uuid
-from collections.abc import Iterator
-from typing import Annotated, BinaryIO
-from urllib.parse import quote
+from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import CurrentUserId, DocumentDep, OwnProject
+from app.api.v1 import files
 from app.api.v1.document_schemas import (
     DecisionInput,
     DocumentDetails,
@@ -16,13 +15,9 @@ from app.api.v1.document_schemas import (
     DocumentSummary,
     RequirementInput,
 )
-from app.database.models import DocumentCategory, SourceType
-from app.ingestion.errors import IngestionError
-from app.integrations.local import from_browser_upload
+from app.database.models import DocumentCategory
 
 router = APIRouter(prefix="/projects/{project_id}/documents", tags=["v1 documents"])
-
-_CHUNK = 1024 * 1024
 
 
 @router.get("")
@@ -44,10 +39,7 @@ def upload_document(
     experiment_id: Annotated[uuid.UUID | None, Form(alias="experimentId")] = None,
 ) -> DocumentRecord:
     """Answers once the file is stored. Its status shows when it has been processed."""
-    incoming = from_browser_upload(file, SourceType.LOCAL_UPLOAD)
-    # Browsers guess it from the computer's settings. The content is checked instead.
-    incoming.content_type = None
-    try:
+    with files.receive(file) as incoming:
         view = documents.upload(
             project_id,
             incoming,
@@ -55,11 +47,6 @@ def upload_document(
             experiment_id=experiment_id,
             user_id=user_id,
         )
-    except IngestionError as error:
-        raise HTTPException(
-            503 if error.server_fault else 422,
-            {"code": error.code, "message": error.message},
-        ) from error
     return DocumentRecord.from_view(view)
 
 
@@ -91,24 +78,7 @@ def reprocess_document(
 def download_original(
     project_id: OwnProject, document_id: uuid.UUID, documents: DocumentDep
 ) -> StreamingResponse:
-    file, stream = documents.open_original(project_id, document_id)
-    return StreamingResponse(
-        _chunks(stream),
-        media_type="application/octet-stream",  # always saved, never opened as a page
-        headers={
-            "Content-Length": str(file.size_bytes),
-            "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{quote(file.original_filename, safe='')}"
-            ),
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
-def _chunks(stream: BinaryIO) -> Iterator[bytes]:
-    with stream:
-        while chunk := stream.read(_CHUNK):
-            yield chunk
+    return files.send(*documents.open_original(project_id, document_id))
 
 
 @router.post("/{document_id}/requirements", status_code=201)

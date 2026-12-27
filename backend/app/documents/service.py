@@ -9,14 +9,13 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import BinaryIO
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.activity.log import record_activity
-from app.config import MB, Settings
+from app.config import Settings
 from app.database.models import (
     ActivityType,
     Document,
@@ -37,8 +36,9 @@ from app.documents.suggestions import suggest_requirements
 from app.ingestion.incoming import IncomingFile
 from app.ingestion.service import IngestionService
 from app.ingestion.storage import OriginalStorage
+from app.ingestion.validation import check_upload
 from app.jobs.queue import JobFailure, JobKind, JobQueue
-from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
+from app.project_brain.errors import ConflictError, NotFoundError
 from app.project_brain.transactions import transaction
 
 # Log IDs only: names and content may be sensitive research information.
@@ -110,13 +110,7 @@ class DocumentService:
     ) -> tuple[ProjectFile, BinaryIO]:
         """The unchanged upload. The caller must close the stream."""
         file = self.get(project_id, document_id).file
-        try:
-            return file, self._storage.open(file.storage_key)
-        except FileNotFoundError:
-            logger.error("Original missing file=%s", file.id)
-            raise NotFoundError(
-                "original_missing", "The original file could not be found."
-            ) from None
+        return file, self._ingestion.open_original(file)
 
     # Uploading and removing
 
@@ -141,7 +135,7 @@ class DocumentService:
                 raise NotFoundError(
                     "experiment_not_found", "This experiment does not exist."
                 )
-        self._check_file(incoming, category)
+        check_upload(incoming, FORMATS[category], self._settings.max_file_size_bytes)
         documents: list[Document] = []
 
         def add_document(file: ProjectFile) -> None:
@@ -362,24 +356,6 @@ class DocumentService:
             )
 
     # Helpers
-
-    def _check_file(self, incoming: IncomingFile, category: DocumentCategory) -> None:
-        """The frontend's own checks and messages. Ingestion also checks the content."""
-        formats = FORMATS[category]
-        suffix = PurePosixPath(incoming.filename).suffix
-        if suffix.lower().removeprefix(".") not in formats:
-            *names, last = (name.upper() for name in formats)
-            raise InvalidError(
-                "unsupported_file_type",
-                f"This file type is not supported. Use {', '.join(names)} or {last}.",
-            )
-        size = incoming.stream.seek(0, 2)
-        if size == 0:
-            raise InvalidError("empty_file", "The file is empty.")
-        if size > (limit := self._settings.max_file_size_bytes):
-            raise InvalidError(
-                "file_too_large", f"The file is larger than the {limit / MB:g} MB limit."
-            )
 
     def _queue_processing(self, document_id: uuid.UUID) -> None:
         self._jobs.add(self._session, PROCESS_DOCUMENT, {"document_id": str(document_id)})

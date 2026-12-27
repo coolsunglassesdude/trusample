@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database.repositories import FileRepository, ProjectRepository
 from app.dataset.mapping import MappingService
+from app.dataset.overview import DatasetOverviewService
 from app.dataset.preparation import PreparationService
 from app.dataset.service import DatasetService
+from app.dataset.versions import DatasetVersionService
 from app.documents.service import DocumentService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
@@ -155,6 +157,24 @@ def get_explanation_service(
     return ExplanationService(session, state.storage, settings, state.claude)
 
 
+def get_dataset_version_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> DatasetVersionService:
+    state = request.app.state
+    return DatasetVersionService(session, state.storage, settings, state.jobs)
+
+
+DatasetVersionDep = Annotated[
+    DatasetVersionService, Depends(get_dataset_version_service)
+]
+
+
+def get_dataset_overview_service(
+    session: SessionDep, versions: DatasetVersionDep
+) -> DatasetOverviewService:
+    return DatasetOverviewService(session, versions)
+
+
 def get_document_service(
     request: Request, settings: SettingsDep, session: SessionDep
 ) -> DocumentService:
@@ -180,5 +200,8 @@ PreparationDep = Annotated[PreparationService, Depends(get_preparation_service)]
 ValidationDep = Annotated[ValidationService, Depends(get_validation_service)]
 IssueReportDep = Annotated[IssueReportService, Depends(get_issue_report_service)]
 ExplanationDep = Annotated[ExplanationService, Depends(get_explanation_service)]
+DatasetOverviewDep = Annotated[
+    DatasetOverviewService, Depends(get_dataset_overview_service)
+]
 DocumentDep = Annotated[DocumentService, Depends(get_document_service)]
 WorkspaceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]

@@ -129,6 +129,9 @@ class FileRepository:
                 self._session.rollback()
                 if attempt == _VERSION_ATTEMPTS:
                     raise
+            except Exception:  # raised by ``also``
+                self._session.rollback()
+                raise
         raise AssertionError("unreachable")
 
     def save(self, record: ProjectFile) -> None:

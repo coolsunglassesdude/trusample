@@ -2,9 +2,10 @@
 
 import io
 import re
+from collections.abc import Sequence
 from pathlib import PurePosixPath
 
-from app.config import Settings
+from app.config import MB, Settings
 from app.ingestion.errors import IngestionError
 from app.ingestion.file_types import FILE_TYPES, FileType
 from app.ingestion.incoming import IncomingFile
@@ -52,6 +53,25 @@ def validate(incoming: IncomingFile, settings: Settings) -> FileType:
 
     file_type.check_content(incoming.stream, settings)
     return file_type
+
+
+def check_upload(
+    incoming: IncomingFile, formats: Sequence[str], max_bytes: int
+) -> None:
+    """The frontend's own checks and messages, before ``validate`` reads the content."""
+    if PurePosixPath(incoming.filename).suffix.lower().removeprefix(".") not in formats:
+        *names, last = (name.upper() for name in formats)
+        raise IngestionError(
+            "unsupported_file_type",
+            f"This file type is not supported. Use {', '.join(names)} or {last}.",
+        )
+    size = incoming.stream.seek(0, io.SEEK_END)
+    if size == 0:
+        raise IngestionError("empty_file", "The file is empty.")
+    if size > max_bytes:
+        raise IngestionError(
+            "file_too_large", f"The file is larger than the {max_bytes / MB:g} MB limit."
+        )
 
 
 def _check_name(filename: str) -> None:

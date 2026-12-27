@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     # enormously.
     max_xlsx_uncompressed_bytes: int = Field(default=300 * MB, gt=0)
 
-    # Dataset inspection runs during the request, so this limits how long it takes.
+    # A dataset is read again for every page of rows, and under /api/projects it is also
+    # inspected during the request. This limits how long both take.
     max_dataset_cells: int = Field(default=1_000_000, gt=0)
 
     # Document text is extracted during the upload. Larger documents are refused as a

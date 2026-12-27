@@ -123,8 +123,8 @@ for one experiment. Registering it inspects it; nothing is saved if that fails.
 - An inspection stores column names, counts and findings, never the data itself.
 - Findings are observations. Deciding what is an error belongs to validation.
 - Revised data becomes a new dataset that names the one it replaces.
-- `TRUSAMPLE_MAX_DATASET_CELLS` limits the size, because inspection runs during the
-  request. A million cells took about 1 second for CSV and 7 to 13 for Excel.
+- `TRUSAMPLE_MAX_DATASET_CELLS` limits the size, because the first endpoints inspect it
+  during the request. A million cells took about 1 second for CSV and 7 to 13 for Excel.
 
 ## How column mapping works
 
@@ -235,9 +235,14 @@ first endpoints, under `/api/projects`, keep working as before.
 | `documents.addRequirement` | `POST …/documents/{documentId}/requirements` |
 | `documents.decideRequirement` | `PUT …/documents/{documentId}/requirements/{requirementId}` |
 | `documents.verify` | `POST …/documents/{documentId}/verify` |
+| `datasets.list` | `GET /projects/{id}/datasets` |
+| `datasets.register`, new dataset | `POST /projects/{id}/datasets` |
+| `datasets.register`, new version | `POST …/datasets/{datasetId}/versions` |
+| `datasets.getOverview` | `GET …/datasets/{datasetId}/versions/{version}?methodologyId=` |
+| `datasets.listRows` | `GET …/versions/{version}/rows?page=&pageSize=` |
+| `datasets.downloadOriginal` | `GET …/versions/{version}/original` |
 
-`app/workspace` works out every count from the stored records when it is asked for. Until
-named datasets exist, a dataset is named after its first file.
+`app/workspace` works out every count from the stored records when it is asked for.
 
 ### Documents and requirements
 
@@ -255,6 +260,25 @@ An upload is a form with `file`, `category` and, unless it is about the whole pr
 - Deleting a document also deletes its original, unless other records use the file.
 - These documents are separate from the methodology versions and research items of the
   first endpoints. Validation runs still use those.
+
+### Datasets and versions
+
+An upload is a form with `file`, and for a new dataset also `name`, `experimentId` and
+`description`. It is stored at once and read by a background job (`app/dataset/versions.py`).
+
+- `NamedDataset` is what researchers call a dataset, and its ID never changes. Each upload
+  is a `DatasetVersion`, numbered from 1. No upload replaces an earlier one.
+- A name is used once in a project. Case is ignored.
+- A version that could be read has a `Dataset` record, the table that mappings and
+  validation runs refer to. The first endpoints call that record a dataset, and also add a
+  version for it.
+- The table starts at the first row that has a value. A workbook with data in several
+  sheets fails with an explanation, because choosing one would be a guess.
+- A file that can't be read stays stored as a failed version, with the reason.
+- `profile.py` counts what the overview shows. "NA", "N/A", "NaN" and "null" count as
+  missing there, but are always shown as written.
+- Rows are read from the original each time, so later pages of large files take longer.
+- These endpoints don't start a validation run. The frontend does that itself.
 
 ## How background jobs work
 

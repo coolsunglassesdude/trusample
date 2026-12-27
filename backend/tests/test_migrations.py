@@ -6,12 +6,16 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from fastapi.testclient import TestClient
 from sqlalchemy import insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.database.connection import create_db_engine
 from app.database.models import Base, Project, ProjectFile, SourceType
+from app.jobs.worker import JobWorker
+from app.main import create_app
 
 
 def test_migrations_match_models_and_reverse(tmp_path, monkeypatch):
@@ -202,5 +206,96 @@ def test_documents_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     assert new_rows == rows | {"documents": [], "document_requirements": []}
 
     command.downgrade(config, "0011")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()
+
+
+def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'datasets.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    monkeypatch.setenv("TRUSAMPLE_STORAGE_DIR", str(tmp_path / "originals"))
+    monkeypatch.setenv("TRUSAMPLE_AUTH_MODE", "dev_header")
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0012")
+    engine = create_db_engine(url)
+    storage = tmp_path / "originals"
+    storage.mkdir()
+
+    def add(number, filename, replaces=None):
+        """Add a dataset as it was stored before versions existed."""
+        (storage / f"{number}.csv").write_bytes(b"plot,height_cm\nP1,3\n")
+        common = {"id": str(number) * 32, "now": f"2026-01-0{number} 00:00:00.000000"}
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO project_files (id, project_id, original_filename,"
+                    " source_type, lineage_key, version, file_type, size_bytes, sha256,"
+                    " storage_key, processing_status, uploaded_by, uploaded_at) VALUES"
+                    " (:id, :project, :name, 'local_upload', :id, 1, 'csv', 20, 'x',"
+                    " :key, 'completed', 'alice', :now)"
+                ),
+                common
+                | {"project": project, "name": filename, "key": f"{number}.csv"},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO datasets (id, project_id, experiment_id, file_id,"
+                    " file_version, header_row, replaces_dataset_id, inspection,"
+                    " created_by, created_at) VALUES (:id, :project, :project, :id, 1, 1,"
+                    " :replaces, '{}', 'alice', :now)"
+                ),
+                common | {"project": project, "replaces": replaces and str(replaces) * 32},
+            )
+
+    with Session(engine) as session:
+        project = _add_old_project(session).hex
+        session.commit()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO experiments (id, project_id, name, created_by, created_at)"
+                " VALUES (:id, :id, 'Trial', 'alice', '2026-01-01 00:00:00.000000')"
+            ),
+            {"id": project},
+        )
+        connection.execute(
+            text("INSERT INTO project_members VALUES (:id, 'alice')"), {"id": project}
+        )
+    add(1, "yield.csv")
+    add(2, "yield v2.csv", replaces=1)
+    add(3, "Yield.csv")
+    add(4, "yield v3.csv", replaces=2)
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0013")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    added = {"named_datasets", "dataset_versions", "jobs"}
+    assert {k: v for k, v in new_rows.items() if k not in added} == {
+        k: v for k, v in rows.items() if k not in added
+    }
+    assert len(new_rows["jobs"]) == 4
+
+    app = create_app(Settings(_env_file=None))
+    worker = JobWorker(app.state.session_factory, app.state.jobs)
+    while worker.run_next():
+        pass
+    client = TestClient(app, headers={"X-User-Id": "alice"})
+    base = f"/api/v1/projects/{uuid.UUID(project)}/datasets"
+    first, third = str(uuid.UUID("1" * 32)), str(uuid.UUID("3" * 32))
+    assert [
+        (v["datasetId"], v["name"], v["version"], v["status"], v["isLatest"])
+        for v in client.get(base).json()
+    ] == [
+        (first, "yield", 3, "processed", True),
+        (third, "Yield (2)", 1, "processed", True),
+        (first, "yield", 2, "processed", False),
+        (first, "yield", 1, "processed", False),
+    ]
+    overview = client.get(f"{base}/{first}/versions/1").json()
+    assert overview["inspection"]["preview"] == [["P1", "3"]]
+    app.state.engine.dispose()
+
+    command.downgrade(config, "0012")
     assert _contents(engine) == (tables, rows)
     engine.dispose()

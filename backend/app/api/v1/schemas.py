@@ -38,6 +38,10 @@ def _check_text(value: str) -> str:
 def _check_name(value: str) -> str:
     if not value:
         raise ValueError("Enter a name.")
+    return value
+
+
+def _check_line(value: str) -> str:
     if re.search(r"[\t\r\n]", value):
         raise ValueError("Write the name on one line.")
     return value
@@ -50,7 +54,8 @@ def text_up_to(length: int) -> Any:
     return Annotated[str, limits, AfterValidator(_check_text)]
 
 
-Name = Annotated[text_up_to(120), AfterValidator(_check_name)]
+OneLine = Annotated[text_up_to(120), AfterValidator(_check_line)]
+Name = Annotated[OneLine, AfterValidator(_check_name)]
 
 
 class Schema(BaseModel):

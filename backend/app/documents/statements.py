@@ -16,6 +16,7 @@ from app.project_brain.wording import (
     MEASURE_UNIT,
     NUMBER,
     TIME,
+    UNIT,
     compile_pattern,
     to_interval,
     to_number,
@@ -35,19 +36,6 @@ _UNCLEAR = compile_pattern(
 )
 # "2-4 plants", "50% of plots" and "5 g samples" are not counts.
 _NOT_A_COUNT = compile_pattern(rf" ?(?:[-−–/]|to \d|or \d|x \d|×|{MEASURE_UNIT}|(?:{TIME})\b)")
-
-# Symbols are case-sensitive: mM is not mm.
-_SYMBOL = (
-    r"(?:[µμnmckdMGh]?(?:g|m|l|L|M|mol|Pa|bar|V|A|W|J|N|Hz|s|S|T|eV|cal|Da|bp|U|IU)"
-    r"|t|ha|min|h|d|K|°\s?[CF]|%|‰|rpm|bpm|cpm|ppm|ppb|ppt|PSU|psu|NTU|ntu|mmHg|lux|lx|lm|"
-    r"dB|Ω|plants?|cells?|CFU)(?:[²³]|\^?-?[1-4]|⁻[¹²³])?"
-)
-_WORD_UNIT = (
-    r"(?i:(?:milli|centi|kilo|micro|nano)?(?:met(?:re|er)|gram|lit(?:re|er)|mole?)s?|"
-    r"seconds?|minutes?|hours?|days?|weeks?|months?|years?|"
-    r"hectares?|tonn?es?|percent|degrees(?: (?:Celsius|Fahrenheit))?)"
-)
-_UNIT = rf"(?:{_WORD_UNIT}|{_SYMBOL}(?:(?:\s?[/·]\s?|\s){_SYMBOL}){{0,3}})(?![\w/])"
 
 
 def interpret(kind: RequirementType, statement: str) -> dict | None:
@@ -129,7 +117,7 @@ def _required_variables(text: str) -> dict | None:
 
 _LEVELS = re.compile(
     rf"(?P<factor>[^\d:]+?)\s+(?:of|at|:)\s+(?P<levels>{DECIMAL}(?:(?:\s*,\s*(?:and\s+)?"
-    rf"|\s+and\s+){DECIMAL})+)\s*(?P<unit>{_UNIT})?"
+    rf"|\s+and\s+){DECIMAL})+)\s*(?P<unit>{UNIT})?"
 )
 _COUNTED_GROUPS = re.compile(rf"(?P<n>{NUMBER})\s+[^\d]+", re.IGNORECASE)
 _GROUP_NOUN = re.compile(
@@ -241,8 +229,8 @@ def _experiment_duration(text: str) -> dict | None:
 
 
 _NAME_AND_UNIT = re.compile(
-    rf"(?P<name>.+?)\s*(?:\s(?:measured\s+|recorded\s+)?in\s+(?P<unit>{_UNIT})"
-    rf"|\((?P<unit2>{_UNIT})\))"
+    rf"(?P<name>.+?)\s*(?:\s(?:measured\s+|recorded\s+)?in\s+(?P<unit>{UNIT})"
+    rf"|\((?P<unit2>{UNIT})\))"
 )
 
 
@@ -263,13 +251,13 @@ _IS = r"(?:\s+(?:is|are|must be|should be|must remain|should remain|must|should)
 _AFTER = r"(?P<after>(?:\s+[^\d,;]+)?)"
 _FROM_TO = re.compile(
     rf"{_SUBJECT}{_IS}\s+(?:(?:between|from|within|of|in the range of)\s+)?"
-    rf"(?P<min>{DECIMAL})\s*(?P<unit1>{_UNIT})?\s*(?:and|to|[-−–])\s*"
-    rf"(?P<max>{DECIMAL})\s*(?P<unit>{_UNIT})?{_AFTER}"
+    rf"(?P<min>{DECIMAL})\s*(?P<unit1>{UNIT})?\s*(?:and|to|[-−–])\s*"
+    rf"(?P<max>{DECIMAL})\s*(?P<unit>{UNIT})?{_AFTER}"
 )
 _ONE_LIMIT = re.compile(
     rf"{_SUBJECT}{_IS}\s+(?:(?P<low>(?:be\s+)?at least|≥|no less than)"
     rf"|(?P<high>(?:be\s+)?at most|≤|no more than|not exceed))\s*"
-    rf"(?P<n>{DECIMAL})\s*(?P<unit>{_UNIT})?{_AFTER}"
+    rf"(?P<n>{DECIMAL})\s*(?P<unit>{UNIT})?{_AFTER}"
 )
 
 

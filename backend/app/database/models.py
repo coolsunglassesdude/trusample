@@ -426,10 +426,61 @@ class DocumentRequirement(Base):
     )
 
 
+class NamedDataset(Base):
+    """A dataset as researchers know it. Its data is in its versions."""
+
+    __tablename__ = "named_datasets"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name_key", name="uq_named_datasets_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    experiment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experiments.id"))
+    name: Mapped[str] = mapped_column(String(300))
+    name_key: Mapped[str] = mapped_column(String(300))  # the name in lower case
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class DatasetStatus(str, enum.Enum):
+    PROCESSING = "processing"
+    PROCESSED = "processed"
+    FAILED = "failed"
+
+
+class DatasetVersion(Base):
+    """One upload of a named dataset. An upload never replaces an earlier one."""
+
+    __tablename__ = "dataset_versions"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "version", name="uq_dataset_versions_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("named_datasets.id"))
+    version: Mapped[int]
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_files.id"))
+    status: Mapped[DatasetStatus] = mapped_column(
+        _string_enum(DatasetStatus), default=DatasetStatus.PROCESSING
+    )
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    # The table that was found. Mappings and validation runs refer to that record.
+    table_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("datasets.id"), unique=True
+    )
+    # Column names and counts only; never the data itself. See ``app/dataset/profile.py``.
+    profile: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
 class Dataset(Base):
     """One table in one exact file version, registered for one experiment.
 
-    Revised data becomes a new dataset, so earlier results stay traceable.
+    Revised data becomes a new record, so earlier results stay traceable. Each belongs
+    to one ``DatasetVersion``.
     """
 
     __tablename__ = "datasets"

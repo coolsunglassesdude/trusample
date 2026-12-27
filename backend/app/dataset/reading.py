@@ -62,6 +62,42 @@ def open_table(
             workbook.close()
 
 
+NO_TABLE = "No table was found. The file needs a header row and at least one data row."
+
+
+def locate_table(stream: BinaryIO, file_type: str) -> tuple[str | None, int]:
+    """The sheet and header row of the only table: the first row that has a value.
+
+    A workbook with data in several sheets is refused, because choosing one would be a
+    guess.
+    """
+    if file_type == "csv":
+        found = {None: _first_row(open_csv(stream)[0])}
+    else:
+        workbook = _open_workbook(stream, results=True)
+        try:
+            found = {s.title: _first_row(_sheet_rows(s)) for s in workbook.worksheets}
+        finally:
+            workbook.close()
+    tables = [(sheet, row) for sheet, row in found.items() if row]
+    if not tables:
+        raise InvalidError("no_table", NO_TABLE)
+    if len(tables) > 1:
+        names = ", ".join(sheet for sheet, _ in tables)
+        raise InvalidError(
+            "several_sheets",
+            f"This workbook has data in more than one sheet: {names}. Save the sheet you "
+            "need as its own file, and upload that as a new version.",
+        )
+    return tables[0]
+
+
+def _first_row(rows: Iterator[Sequence[Any]]) -> int | None:
+    return next(
+        (n for n, row in enumerate(rows, 1) if not all(is_blank(v) for v in row)), None
+    )
+
+
 def is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 

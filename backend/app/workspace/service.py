@@ -3,16 +3,16 @@
 Read-only. Every number is worked out from the stored records when it is asked for, so it
 can't disagree with them.
 
-Named datasets do not exist yet, so a dataset is named after its first file. Validation
-runs do not refer to documents yet, but to the methodology versions of the first endpoints.
+Validation runs do not refer to documents yet, but to the methodology versions of the first
+endpoints.
 """
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import PurePath
+from functools import cached_property
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -21,7 +21,7 @@ from app.database.brain_repositories import ExperimentRepository
 from app.database.models import (
     ActivityEvent,
     ActivityType,
-    Dataset,
+    DatasetVersion,
     Document,
     DocumentCategory,
     DocumentStatus,
@@ -29,6 +29,7 @@ from app.database.models import (
     MethodologyRequirement,
     MethodologyStatus,
     MethodologyVersion,
+    NamedDataset,
     Project,
     ProjectFile,
     ProjectMember,
@@ -63,10 +64,10 @@ class MethodologyRef:
 
 
 @dataclass(frozen=True)
-class DatasetVersion:
-    """One uploaded file. All versions of a dataset share ``dataset_id``."""
+class UploadView:
+    """One version of a dataset."""
 
-    record_id: uuid.UUID
+    table_id: uuid.UUID | None  # what validation runs refer to
     dataset_id: uuid.UUID
     project_id: uuid.UUID
     experiment_id: uuid.UUID
@@ -82,7 +83,7 @@ class RunView:
     project_id: uuid.UUID
     project_name: str
     experiment_id: uuid.UUID
-    dataset: DatasetVersion
+    dataset: UploadView
     methodology: MethodologyRef | None
     status: RunStatus
     started_at: datetime
@@ -132,7 +133,7 @@ class ProjectOverview:
     statistics: Statistics
     experiments: Sequence[ExperimentView]
     brain: BrainView
-    recent_uploads: Sequence[DatasetVersion]
+    recent_uploads: Sequence[UploadView]
     recent_runs: Sequence[RunView]
     recent_activity: Sequence[EventView]
 
@@ -161,11 +162,8 @@ class WorkspaceService:
         dataset_counts = Counter(d.experiment_id for d in records.datasets())
         latest_status: dict[uuid.UUID, RunStatus] = {}
         for run in records.runs:  # newest first
-            experiment_id = records.versions[run.dataset_id].experiment_id
+            experiment_id = records.tables[run.dataset_id].experiment_id
             latest_status.setdefault(experiment_id, run.status)
-        uploads = sorted(
-            records.versions.values(), key=lambda v: v.uploaded_at, reverse=True
-        )
         return ProjectOverview(
             statistics=records.statistics(),
             experiments=[
@@ -178,7 +176,7 @@ class WorkspaceService:
                 for experiment in ExperimentRepository(self._session).list(project_id)
             ],
             brain=_brain([document for document, _ in documents]),
-            recent_uploads=uploads[:3],
+            recent_uploads=records.uploads[:3],
             recent_runs=self._run_views(records, records.runs[:5]),
             recent_activity=self._events(records.projects.values(), limit=6)[0],
         )
@@ -212,18 +210,25 @@ class WorkspaceService:
     def _load(self, projects: Sequence[Project]) -> "_Records":
         ids = [project.id for project in projects]
         # Single columns, because inspections, mappings and checks can be large.
-        datasets = self._session.execute(
+        uploads = self._session.execute(
             select(
-                Dataset.id,
-                Dataset.project_id,
-                Dataset.experiment_id,
-                Dataset.replaces_dataset_id,
+                DatasetVersion.table_id,
+                NamedDataset.id,
+                NamedDataset.project_id,
+                NamedDataset.experiment_id,
+                NamedDataset.name,
+                DatasetVersion.version,
                 ProjectFile.original_filename,
                 ProjectFile.uploaded_at,
             )
-            .join(ProjectFile, ProjectFile.id == Dataset.file_id)
-            .where(Dataset.project_id.in_(ids))
-            .order_by(Dataset.created_at, Dataset.id)
+            .join(NamedDataset, NamedDataset.id == DatasetVersion.dataset_id)
+            .join(ProjectFile, ProjectFile.id == DatasetVersion.file_id)
+            .where(NamedDataset.project_id.in_(ids))
+            .order_by(
+                ProjectFile.uploaded_at.desc(),
+                DatasetVersion.version.desc(),
+                DatasetVersion.id,
+            )
         ).all()
         runs = self._session.execute(
             select(
@@ -247,7 +252,7 @@ class WorkspaceService:
         ).all()
         return _Records(
             projects={project.id: project for project in projects},
-            versions={v.record_id: v for v in _number_versions(datasets)},
+            uploads=[UploadView(*row) for row in uploads],
             runs=runs,
             experiment_counts=Counter(dict(tuple(row) for row in experiments)),
         )
@@ -318,8 +323,8 @@ class WorkspaceService:
                 id=run.id,
                 project_id=run.project_id,
                 project_name=records.projects[run.project_id].name,
-                experiment_id=records.versions[run.dataset_id].experiment_id,
-                dataset=records.versions[run.dataset_id],
+                experiment_id=records.tables[run.dataset_id].experiment_id,
+                dataset=records.tables[run.dataset_id],
                 methodology=methodology.get(run.methodology_version_id),
                 status=run.status,
                 started_at=run.created_at,
@@ -416,20 +421,24 @@ class _Records:
     """What some projects contain, without the large columns."""
 
     projects: dict[uuid.UUID, Project]
-    versions: dict[uuid.UUID, DatasetVersion]  # by ``record_id``
+    uploads: Sequence[UploadView]  # newest first
     runs: Sequence  # rows of ValidationRun columns, newest first
     experiment_counts: Counter
 
-    def datasets(self) -> list[DatasetVersion]:
+    @cached_property
+    def tables(self) -> dict[uuid.UUID | None, UploadView]:
+        return {upload.table_id: upload for upload in self.uploads}
+
+    def datasets(self) -> list[UploadView]:
         """The first version of every dataset."""
-        return [version for version in self.versions.values() if version.version == 1]
+        return [upload for upload in self.uploads if upload.version == 1]
 
     def statistics(self) -> Statistics:
         # A newer completed run replaces older ones, so each dataset counts once.
         latest = {}
         for run in self.runs:
             if run.status is RunStatus.COMPLETED:
-                latest.setdefault(self.versions[run.dataset_id].dataset_id, run)
+                latest.setdefault(self.tables[run.dataset_id].dataset_id, run)
         return Statistics(
             projects=len(self.projects),
             experiments=self.experiment_counts.total(),
@@ -440,25 +449,3 @@ class _Records:
                 run.error_count + run.warning_count for run in latest.values()
             ),
         )
-
-
-def _number_versions(rows: Sequence) -> Iterable[DatasetVersion]:
-    """``rows`` are datasets, oldest first. A replacement is a newer version."""
-    first_of: dict[uuid.UUID, DatasetVersion] = {}
-    counts: Counter[uuid.UUID] = Counter()
-    for row in rows:
-        first = first_of.get(row.replaces_dataset_id)
-        dataset_id = first.dataset_id if first else row.id
-        counts[dataset_id] += 1
-        version = DatasetVersion(
-            record_id=row.id,
-            dataset_id=dataset_id,
-            project_id=row.project_id,
-            experiment_id=row.experiment_id,
-            name=first.name if first else PurePath(row.original_filename).stem,
-            version=counts[dataset_id],
-            filename=row.original_filename,
-            uploaded_at=row.uploaded_at,
-        )
-        first_of[row.id] = first or version
-        yield version

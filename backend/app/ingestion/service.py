@@ -5,6 +5,7 @@ import logging
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
+from typing import BinaryIO
 
 from app.config import Settings
 from app.database.models import DocumentPassage, ProcessingStatus, ProjectFile
@@ -14,7 +15,7 @@ from app.ingestion.incoming import IncomingFile
 from app.ingestion.parsers import EXTRACTORS, PARSERS
 from app.ingestion.storage import OriginalStorage
 from app.ingestion.validation import validate
-from app.project_brain.errors import InvalidError, NotFoundError
+from app.project_brain.errors import BrainError, InvalidError, NotFoundError
 
 # Log IDs, codes and exception types only: filenames, exception messages and
 # file content may all reveal sensitive research information.
@@ -93,6 +94,9 @@ class IngestionService:
                 processing_status=ProcessingStatus.UPLOADED,
                 uploaded_by=uploaded_by,
             )
+        except BrainError:  # refused by ``also``
+            self._discard(storage_key, file_id)
+            raise
         except Exception as error:
             logger.error(
                 "Record failed project=%s file=%s error=%s",
@@ -102,6 +106,16 @@ class IngestionService:
             raise IngestionError(
                 "record_error", "The file could not be recorded.", server_fault=True
             ) from error
+
+    def open_original(self, record: ProjectFile) -> BinaryIO:
+        """The unchanged upload. The caller must close the stream."""
+        try:
+            return self._storage.open(record.storage_key)
+        except FileNotFoundError:
+            logger.error("Original missing file=%s", record.id)
+            raise NotFoundError(
+                "original_missing", "The original file could not be found."
+            ) from None
 
     def list_files(
         self, project_id: uuid.UUID, *, limit: int, offset: int

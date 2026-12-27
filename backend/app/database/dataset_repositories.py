@@ -6,7 +6,12 @@ from collections.abc import Sequence
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app.database.models import ColumnMapping, Dataset
+from app.database.models import (
+    ColumnMapping,
+    Dataset,
+    DatasetVersion,
+    NamedDataset,
+)
 
 
 class DatasetRepository:
@@ -63,3 +68,57 @@ class DatasetRepository:
             delete(ColumnMapping).where(ColumnMapping.dataset_id == dataset_id)
         )
         self._session.add_all(mappings)
+
+
+class NamedDatasetRepository:
+    def __init__(self, session: Session):
+        self._session = session
+
+    def add(self, *, name: str, **fields) -> NamedDataset:
+        dataset = NamedDataset(
+            **({"id": uuid.uuid4()} | fields), name=name, name_key=name.lower()
+        )
+        self._session.add(dataset)
+        self._session.flush()  # its versions refer to it
+        return dataset
+
+    def is_taken(self, project_id: uuid.UUID, name: str) -> bool:
+        """Upper and lower case make no difference."""
+        found = select(NamedDataset.id).where(
+            NamedDataset.project_id == project_id, NamedDataset.name_key == name.lower()
+        )
+        return self._session.scalar(found) is not None
+
+    def free_name(self, project_id: uuid.UUID, base: str) -> str:
+        """``base``, or "base (2)" if that is taken."""
+        name, number = base, 1
+        while self.is_taken(project_id, name):
+            number += 1
+            name = f"{base} ({number})"
+        return name
+
+    def latest_version(self, dataset_id: uuid.UUID) -> int:
+        """0 if there is none yet."""
+        numbers = select(func.max(DatasetVersion.version)).where(
+            DatasetVersion.dataset_id == dataset_id
+        )
+        return self._session.scalar(numbers) or 0
+
+    def dataset_of(self, table_id: uuid.UUID | None) -> uuid.UUID | None:
+        """The named dataset that a table is a version of."""
+        return self._session.scalar(
+            select(DatasetVersion.dataset_id).where(DatasetVersion.table_id == table_id)
+        )
+
+    def previous_table(self, version: DatasetVersion) -> uuid.UUID | None:
+        """The table of the closest earlier version that could be read."""
+        return self._session.scalar(
+            select(DatasetVersion.table_id)
+            .where(
+                DatasetVersion.dataset_id == version.dataset_id,
+                DatasetVersion.version < version.version,
+                DatasetVersion.table_id.is_not(None),
+            )
+            .order_by(DatasetVersion.version.desc())
+            .limit(1)
+        )
