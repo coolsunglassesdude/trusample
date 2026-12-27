@@ -50,7 +50,7 @@ class ValidationRepository:
         return {version_id: number for version_id, number in rows}
 
     def list_issues(
-        self, run_id: uuid.UUID, *, limit: int, offset: int
+        self, run_id: uuid.UUID, *, limit: int | None, offset: int
     ) -> tuple[Sequence[ValidationIssue], int]:
         """Return one page, most severe first, and the total number."""
         in_run = ValidationIssue.run_id == run_id

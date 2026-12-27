@@ -175,6 +175,20 @@ Earlier runs are never changed.
 - `checks` lists what could not run and why. `completed` does not mean "no problems".
 - Runs happen during the request. One interrupted by a server crash stays `running`.
 
+## How issue consolidation works
+
+`GET .../validation-runs/{run_id}/report` combines the findings of both engines into one
+list, with totals by severity. `IssueReportService.get()` gives the same report to other
+backend code, such as the explanation engine.
+
+- The report is worked out from the stored findings on each read. It never changes them.
+- An issue keeps the ID, severity, rule, evidence, rows and requirement of its finding.
+- Findings are merged only if everything about them matches. The one exception is a
+  missed measurement reported for several variables with the same rows and gaps.
+- Merged findings stay listed under `duplicates`, with their own ID and evidence.
+- Only completed runs have a report, so a failed run never looks like clean data.
+- Damaged findings stop the report instead of being left out.
+
 ## Changing the database
 
 - After changing models: `python -m alembic revision --autogenerate -m "description"`.

@@ -112,7 +112,12 @@ class ValidationService:
         return self._views(runs), total
 
     def list_issues(
-        self, project_id: uuid.UUID, run_id: uuid.UUID, *, limit: int, offset: int
+        self,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> tuple[list[IssueView], int]:
         run = self._require(project_id, run_id)
         issues, total = self._runs.list_issues(run.id, limit=limit, offset=offset)

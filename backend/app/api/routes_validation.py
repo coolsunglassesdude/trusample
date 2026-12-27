@@ -5,7 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUserId, ProjectAccess, ValidationDep
+from app.api.dependencies import (
+    CurrentUserId,
+    IssueReportDep,
+    ProjectAccess,
+    ValidationDep,
+)
+from app.api.issue_schemas import IssueReportRecord
 from app.api.validation_schemas import IssueList, IssueRecord, RunList, RunRecord
 from app.database.models import RunTrigger
 
@@ -51,6 +57,20 @@ def list_runs(
 def get_run(project_id: ProjectAccess, run_id: uuid.UUID, validation: ValidationDep):
     """The status and summary, including which checks could not run."""
     return RunRecord.from_view(validation.get_run(project_id, run_id))
+
+
+@router.get("/validation-runs/{run_id}/report", response_model=IssueReportRecord)
+def get_report(
+    project_id: ProjectAccess,
+    run_id: uuid.UUID,
+    reports: IssueReportDep,
+    limit: Limit = 50,
+    offset: Offset = 0,
+):
+    """The findings of a completed run as one list, with true duplicates merged."""
+    return IssueReportRecord.from_report(
+        reports.get(project_id, run_id), limit=limit, offset=offset
+    )
 
 
 @router.get("/validation-runs/{run_id}/issues", response_model=IssueList)
