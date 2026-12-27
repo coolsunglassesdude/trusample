@@ -1,0 +1,466 @@
+# TruSample backend
+
+FastAPI service. Implements file integration, the common ingestion pipeline,
+document text extraction, Project Brain (experimental methodology and research context),
+dataset inspection and column mapping, validation, explanations by Claude, PDF reports,
+and accounts.
+
+## Run locally (PowerShell, from `backend/`)
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env          # then set TRUSAMPLE_EMAIL_MODE=log
+.venv\Scripts\python -m alembic upgrade head
+.venv\Scripts\python -m uvicorn app.main:create_app --factory --reload
+```
+
+Interactive API docs: http://localhost:8000/docs. Sign up there or in the frontend, and
+open the link that appears in the server's log. Use `localhost`, not `127.0.0.1`: a session
+only works for the name it was made with.
+
+To try the API without an account, set `TRUSAMPLE_AUTH_MODE=dev_header`:
+
+```powershell
+.venv\Scripts\python -m app.create_dev_project "Plant growth" alice   # prints a project ID
+curl.exe -H "X-User-Id: alice" -F "files=@plants.csv" http://127.0.0.1:8000/api/projects/PROJECT_ID/files
+```
+
+`dev_header` trusts whatever user ID the caller sends. Never deploy with it. To give the
+projects of such a user to an account:
+`python -m app.assign_projects alice name@example.org`.
+
+## Test
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+## How ingestion works
+
+`integrations/` turns each source into an `IncomingFile`; `IngestionService.ingest()` then
+validates it, stores the original, records it, and runs the matching parser.
+
+- Originals are write-once and read-only. Never write to them; use a separate working copy.
+- Uploading the same file again adds a new version. Earlier versions are kept.
+- `completed` means the file could be read. It says nothing about data quality.
+- To add a source, build an `IncomingFile`. To add a format, see `ingestion/file_types.py`.
+
+## How document text extraction works
+
+Uploading a PDF, Word (.docx) or text file also extracts its text into passages, which
+`GET /api/projects/{project_id}/files/{file_id}/passages` returns in order.
+
+- A passage belongs to one exact file version. It has the nearest heading, and a PDF page
+  or a text file line. Word files have no fixed pages.
+- `page` counts from the start of the PDF. It often differs from the printed number.
+- Passages are derived. `python -m app.rebuild_passages` recreates them from the originals,
+  and is needed once for text files uploaded before passages existed.
+- If nothing could be read, the file is `failed` and `processing_error_code` says why:
+  `password_protected`, `scanned_document`, `empty_document`, `document_too_large` or
+  `file_unreadable`. The original is kept.
+- If only part could be read, the file is `completed` and `issues` says what is missing and
+  on which PDF pages. Always show these to the researcher.
+- Documents over `TRUSAMPLE_MAX_DOCUMENT_PAGES` or `TRUSAMPLE_MAX_DOCUMENT_CHARACTERS` are
+  refused as a whole, never cut short.
+- Extraction never creates methodology requirements. A researcher asks for suggestions
+  (see below).
+
+Known limits. Do not claim that every scientific PDF is read reliably:
+
+- **Two-column PDFs have not been validated.** Their columns may be mixed together, and
+  nothing warns about it.
+- PDF tables lose their columns. Headings in PDFs and text files are a best guess.
+- Raised text in PDFs and Word files is written as `10^3`. Detecting it in PDFs relies on
+  text size and height, and has only been tested on generated files.
+- Text inside images is not read (no OCR). Word equations, headers, footers and comments
+  are not read, but are flagged. Automatic list numbers in Word are missing.
+- Extraction runs during the upload and has no time limit.
+
+## How methodology works
+
+A project has experiments; each experiment has numbered methodology versions made of
+structured requirements (`project_brain/requirements.py` defines the allowed values).
+
+- Only a draft can be edited. To change an active version, create a new draft: it starts
+  as a copy of the active version's verified requirements.
+- Requirements entered by a researcher are verified. Extracted ones are suggestions until
+  reviewed, and editing one resets its review.
+- A measurement interval may name a variable. One without a variable is the default for
+  every variable that has no interval of its own.
+- Activating a draft archives the previous active version. Archived versions never change.
+- Validation code should call `MethodologyService.get_verified()`.
+- Services in `project_brain/` own the transaction; their repositories never commit.
+
+## How requirements are suggested from documents
+
+`POST …/methodology/versions/{version}/suggestions` with a `source_file_id` searches that
+document's passages and adds what it finds to a draft.
+
+- Every result is `extracted` and `suggested`. It never counts until a researcher verifies
+  it, and a draft can't be activated while any suggestion is unreviewed.
+- `source_quote` is the exact sentence it came from. Show it beside the suggestion.
+- Fixed Python rules are used (`project_brain/candidates.py`), so nothing leaves the server
+  and the same document always gives the same result.
+- Searching again adds only what the draft doesn't have. Rejected ones don't come back.
+- `skipped_sections` lists what was not searched: introductions, results, discussions and
+  references describe other studies or outcomes, not the plan.
+
+Known limits: the rules only know common English wordings. They miss requirements written
+in other ways or in tables, and can misread a sentence. Finding nothing does not mean that
+the document has no requirements. "15 plants per group" and "twice daily" are not suggested.
+
+## How research context works
+
+A research item belongs to a project, and optionally to one of its experiments. It holds
+either written text or a reference to an uploaded file, never both.
+
+- A reference stays on the exact file version chosen, even when a newer one is uploaded.
+- Deleting an item never deletes the file.
+- Research items are context only. Never use them as validation rules.
+- `GET /api/projects/{project_id}/brain` combines experiments, active verified
+  methodology and the newest research items.
+
+## How datasets work
+
+A dataset is one table (a CSV, or one Excel sheet) in one exact file version, registered
+for one experiment. Registering it inspects it; nothing is saved if that fails.
+
+- Values are read exactly as written: "None", "NA" and "007" are never converted.
+- An inspection stores column names, counts and findings, never the data itself.
+- Findings are observations. Deciding what is an error belongs to validation.
+- Revised data becomes a new dataset that names the one it replaces.
+- `TRUSAMPLE_MAX_DATASET_CELLS` limits the size, because the first endpoints inspect it
+  during the request. A million cells took about 1 second for CSV and 7 to 13 for Excel.
+
+## How column mapping works
+
+Each dataset column can be given a role: `variable`, `sample_id`, `group`, `timestamp` or
+`ignored`. ID, group and timestamp columns may also
+hold a methodology variable.
+
+- Only decisions confirmed by a researcher are stored. Suggestions are computed on read,
+  and never count until confirmed.
+- Mappings refer to variables by name, because requirement IDs change with every draft.
+- If the methodology changes so that a decision no longer fits, it is marked
+  `needs_confirmation`. Validation must not use it until it is confirmed again.
+- Unit differences are reported, never converted.
+- Saving replaces the whole mapping, so a validation run must record the mapping it used.
+
+## How the working copy works
+
+`PreparationService.build()` reads the original and returns typed columns in memory. It
+is never saved, and validation should use it instead of reading files itself.
+
+- Only confirmed `variable` and `timestamp` columns are converted, to numbers or dates.
+  IDs, groups and undecided columns stay exactly as written.
+- `changes` lists every change with every affected row. `originals` keeps each value as
+  it was.
+- A value that can't be converted with certainty is in `problems`, with the reason. In
+  `values`, None means blank unless `problems` has the same index.
+- Units are never converted.
+
+## How validation works
+
+This is about the first endpoints. For `/api/v1`, see "Validation runs and findings".
+
+A validation run checks one dataset and records what it found. Registering a dataset
+starts the first run; `POST .../datasets/{dataset_id}/validation-runs` starts another.
+Earlier runs are never changed.
+
+- Runs work on the in-memory working copy. The original is only read, and nothing is
+  corrected or converted.
+- `app/validation/general.py` checks missing data, duplicates, types and formats,
+  outliers and inconsistent labels, whatever the methodology says.
+- `app/validation/methodology.py` uses only `find_verified()` and confirmed columns. If
+  something it needs is missing or unclear, it reports `requirement_not_checked`
+  instead of a failure.
+- Severity: `error` breaks a clear rule, `warning` needs the researcher's review and
+  `information` is context. An outlier is always a warning, never an error.
+- Each issue stores its rule, detection method, evidence and every affected row, plus the
+  first 20 values. Issue lists show up to 100 rows; the single-issue endpoint shows all.
+- Each run records the methodology version, column mapping and rule set it used. Increase
+  `RULE_SET_VERSION` when a rule change can change findings.
+- `checks` lists what could not run and why. `completed` does not mean "no problems".
+- Runs happen during the request. One interrupted by a server crash stays `running`.
+
+## How issue consolidation works
+
+`GET .../validation-runs/{run_id}/report` combines the findings of both engines into one
+list, with totals by severity. `IssueReportService.get()` gives the same report to other
+backend code, such as the explanation engine.
+
+- The report is worked out from the stored findings on each read. It never changes them.
+- An issue keeps the ID, severity, rule, evidence, rows and requirement of its finding.
+- Findings are merged only if everything about them matches. The one exception is a
+  missed measurement reported for several variables with the same rows and gaps.
+- Merged findings stay listed under `duplicates`, with their own ID and evidence.
+- Only completed runs have a report, so a failed run never looks like clean data.
+- Damaged findings stop the report instead of being left out.
+
+## How explanations work
+
+This is about the first endpoints. For `/api/v1`, see "Explanations of findings".
+
+`POST .../validation-runs/{run_id}/explain` asks Claude to explain up to 10 issues of the
+consolidated report; `GET .../explanations` returns every issue with its explanation.
+
+- Set `TRUSAMPLE_ANTHROPIC_API_KEY` in `.env` to turn this on. Each request costs money,
+  and nothing is sent to Anthropic without one.
+- Claude receives the issues with their first 20 rows and values, the verified
+  requirements the run used, and matching research notes and passages. It never receives
+  the dataset, file names or user IDs.
+- Severity, evidence and rows always come from the validation results. Claude is not
+  asked for them, so it can't change them.
+- `app/explanation/checks.py` refuses an explanation with an unknown source, a number or
+  citation that was not supplied, or a claim that data was changed.
+- If Claude fails, the issues are marked `failed` and can be tried again. Findings and the
+  report are not affected.
+- Increase `PROMPT_VERSION` when the instructions change.
+
+## How /api/v1 works
+
+`/api/v1` is the API for the frontend, and uses the frontend's own names and values. The
+first endpoints, under `/api/projects`, keep working as before.
+
+- Base every body on `app/api/v1/schemas.py`: fields are camelCase and times are UTC, such
+  as `2026-01-31T09:30:00.000Z`.
+- Every error is `{"code": ..., "message": ...}`, with one of the frontend's six codes.
+  Raise the usual errors; `app/api/v1/errors.py` translates them.
+- Use `OwnProject` on every project route. Someone else's project is `not_found`, exactly
+  like one that does not exist.
+- To call the API from a browser on another address, set `TRUSAMPLE_CORS_ORIGINS`.
+
+| Frontend method | Endpoint |
+| --- | --- |
+| `auth.signUp`, `resendVerification` | `POST /auth/sign-up`, `/auth/resend-verification` |
+| `auth.signIn` | `POST /auth/sign-in` |
+| `auth.requestPasswordReset` | `POST /auth/request-password-reset` |
+| (not in the frontend yet) | `POST /auth/sign-out`, `/auth/confirm-email`, `/auth/reset-password` |
+| `dashboard.getOverview` | `GET /dashboard` |
+| `projects.list`, `create` | `GET`, `POST /projects` |
+| `projects.get`, `update`, `remove` | `GET`, `PUT`, `DELETE /projects/{id}` |
+| `projects.getOverview` | `GET /projects/{id}/overview` |
+| `projects.listExperiments`, `addExperiment` | `GET`, `POST /projects/{id}/experiments` |
+| `activity.list` | `GET /activity?projectId=&type=&page=&pageSize=` |
+| `documents.list`, `upload` | `GET`, `POST /projects/{id}/documents` |
+| `documents.get`, `remove` | `GET`, `DELETE /projects/{id}/documents/{documentId}` |
+| `documents.reprocess` | `POST …/documents/{documentId}/reprocess` |
+| `documents.downloadOriginal` | `GET …/documents/{documentId}/original` |
+| `documents.addRequirement` | `POST …/documents/{documentId}/requirements` |
+| `documents.decideRequirement` | `PUT …/documents/{documentId}/requirements/{requirementId}` |
+| `documents.verify` | `POST …/documents/{documentId}/verify` |
+| `datasets.list` | `GET /projects/{id}/datasets` |
+| `datasets.register`, new dataset | `POST /projects/{id}/datasets` |
+| `datasets.register`, new version | `POST …/datasets/{datasetId}/versions` |
+| `datasets.getOverview` | `GET …/datasets/{datasetId}/versions/{version}?methodologyId=` |
+| `datasets.listRows` | `GET …/versions/{version}/rows?page=&pageSize=` |
+| `datasets.downloadOriginal` | `GET …/versions/{version}/original` |
+| `datasets.setMapping` | `PUT …/versions/{version}/mappings` |
+| `datasets.confirmSuggestedMappings` | `POST …/versions/{version}/mappings/confirm-suggested` |
+| `datasets.prepareResearchSet` | `POST …/versions/{version}/research-set` |
+| `validation.getSetup` | `GET …/versions/{version}/validation-setup?methodologyId=` |
+| `validation.start`, `listRuns` | `POST`, `GET /projects/{id}/validation-runs` |
+| `validation.getRun` | `GET …/validation-runs/{runId}` |
+| `validation.getResults` | `GET …/validation-runs/{runId}/results` |
+| `validation.getAffectedRows` | `GET /projects/{id}/findings/{findingId}/rows` |
+| `validation.setReviewStatus` | `PUT /projects/{id}/findings/{findingId}/review` |
+| `explanations.get`, `generate` | `GET`, `POST …/validation-runs/{runId}/explanations` |
+| `explanations.giveFeedback` | `PUT /projects/{id}/explanations/{explanationId}/feedback` |
+| `reports.list`, `get` | `GET /projects/{id}/reports`, `…/reports/{reportId}` |
+| `reports.generate` | `POST …/validation-runs/{runId}/reports` |
+| `reports.download` | `GET …/reports/{reportId}/pdf` |
+
+`app/workspace` works out every count from the stored records when it is asked for.
+
+### Connecting the frontend
+
+The frontend's adapter, `frontend/src/services/api/index.ts` on the branch `frontend`,
+implements its `Services` with the endpoints above. The answers are exactly the frontend's
+types, so the adapter only has to:
+
+- send `credentials: "include"` with every request, and pass on `code` and `message` as a
+  `ServiceError`. No answer at all is `unavailable`, and any other text is `unknown`.
+- send only the fields that an endpoint knows. Others are refused, so a whole `Project`
+  can't be sent back as a `ProjectInput`.
+- leave out `experimentId` in an upload when it is null, and `methodologyId` in an address.
+- upload with `XMLHttpRequest` and `withCredentials`, which reports progress.
+- read the name of a download from `Content-Disposition` (`filename*=UTF-8''...`).
+
+`tests/test_v1_journey.py` goes from the sign-up to the PDF, and tries every project
+endpoint as a second person. A new endpoint needs a body there.
+
+### Documents and requirements
+
+An upload is a form with `file`, `category` and, unless it is about the whole project,
+`experimentId`. It is stored at once and read by a background job (`app/documents`).
+
+- A file with the same name, category and experiment is a new version. Case is ignored.
+- Requirements are sentences. `suggestions.py` finds some with the fixed rules above, and
+  the researcher confirms, rejects or adds them. Nothing is sent to Claude.
+- `statements.py` works out what a sentence asks for and saves it as `interpretation`. A
+  sentence that could mean several things gets none. Report that it was not checked: it
+  must never count as met.
+- Reading a document again only replaces suggestions that nobody has decided on.
+- A verified version never changes. To correct it, upload a new version.
+- Deleting a document also deletes its original, unless other records use the file. Column
+  decisions made for it and its passages in Research Sets go with it. A document that a
+  validation run was made with can't be deleted.
+- These documents are separate from the methodology versions and research items of the
+  first endpoints, and so are their validation runs.
+
+### Datasets and versions
+
+An upload is a form with `file`, and for a new dataset also `name`, `experimentId` and
+`description`. It is stored at once and read by a background job (`app/dataset/versions.py`).
+
+- `NamedDataset` is what researchers call a dataset, and its ID never changes. Each upload
+  is a `DatasetVersion`, numbered from 1. No upload replaces an earlier one.
+- A name is used once in a project. Case is ignored.
+- A version that could be read has a `Dataset` record, the table that mappings and
+  validation runs refer to. The first endpoints call that record a dataset, and also add a
+  version for it.
+- The table starts at the first row that has a value. A workbook with data in several
+  sheets fails with an explanation, because choosing one would be a guess.
+- A file that can't be read stays stored as a failed version, with the reason.
+- `profile.py` counts what the overview shows. "NA", "N/A", "NaN" and "null" count as
+  missing there, but are always shown as written.
+- Rows are read from the original each time, so later pages of large files take longer.
+- These endpoints don't start a validation run. The frontend does that itself.
+
+### Column mappings and Research Sets
+
+- `variable_mapping.py` links columns to the variables of one verified methodology
+  document. It stores only decisions (`DatasetMapping`). Suggestions are worked out when
+  they are shown, and must never count as confirmed.
+- The same words are suggested, and sharing some words needs review. When names fit equally
+  well, nothing is picked: every candidate needs review, or the column stays unmapped.
+- Without a request, the overview uses the methodology used last for the version, then that
+  of the dataset's latest run, then the one that matches most columns, then the newest.
+  Saving never switches to another one.
+- `research_set.py` searches the research context for the column names and the variables
+  confirmed for them. It compares words only, and sends nothing to Claude. Passages are
+  background for explanations, never a rule.
+- `relevance` is higher for more and for rarer matches. It is not a probability.
+- What researchers do is added to `PreparationEntry` and never changed. Use
+  `DatasetVersionService.preparing()` for every such change.
+- The first endpoints keep their own decisions (`ColumnMapping`), because those refer to
+  other methodology records.
+
+### Validation runs and findings
+
+`app/checks` validates one version of a dataset. A run is saved at once and done by a
+background job, one check after another. Nothing is sent to Claude.
+
+- `general.py` holds General Data Validation, with the frontend's own rules.
+  `methodology.py` compares the data with the confirmed requirements of one verified
+  document. Increase `RULE_SET_VERSION` when a rule change can change findings.
+- Only columns that a researcher confirmed are used, as they were when the run started.
+  Undecided columns block the methodology checks.
+- If a requirement, a name, a unit or a time column is unclear, the finding is
+  `needs_review` and says why. It never counts as met, and never as an error.
+- A met requirement is an `information` finding.
+- Row numbers are those of the uploaded file, so the first row below the header is usually
+  2. Blank rows and rows above the header count too.
+- Nothing is corrected. "Suggested correction" in the evidence says what could be done.
+- "Related research context" in the evidence names Research Set passages about the same
+  column. It never changes a finding.
+- Findings are saved only when all checks are done, and never change. Reviews are kept
+  apart from them (`FindingReview`).
+- One version has one run at a time. Runs are numbered over all projects.
+- The dashboard and overviews also count the runs of the first endpoints. Only runs of
+  `/api/v1` can be opened there.
+
+### Explanations of findings
+
+`app/explanation/findings.py` asks Claude to explain findings that a researcher chose. It
+uses the same key, client and reliability checks as the first endpoints.
+
+- Only `POST …/explanations` asks Claude, and each request costs money. It answers at once;
+  a background job does the work, five findings per request to Claude.
+- Claude receives the findings with their evidence and first 20 row numbers, the confirmed
+  requirements, and the Research Set passages about the same column. The evidence can hold
+  single values. Claude never receives the dataset, file names or user IDs.
+- Every success is a new version, with a copy of the passages it could use. A failure
+  leaves earlier versions, findings and runs as they are, and can be tried again.
+- A finding can only be requested once at a time, so nobody pays twice.
+- If Claude can't be reached or refuses the key, the rest of the request fails too, without
+  asking again. An unreliable answer only fails its own finding.
+- Feedback belongs to one version, and changes nothing else.
+- Increase `RUN_PROMPT_VERSION` when the instructions change.
+
+### Reports
+
+`app/reports` describes a completed run in a PDF: its findings, its explanations, or both.
+
+- `content.py` writes everything the report says when it is requested, and it is saved with
+  the report. Later reviews, explanations and new names never change it.
+- A background job prints the saved content with `pdf.py` and stores the file under
+  `<project>/reports/` beside the original files. Downloads send that file.
+- Repeating a report adds a version. Versions count per run and type. A report is only
+  deleted together with its project.
+- Reports with explanations use the newest version of each, and need at least one.
+- At most 500 row numbers are listed per finding. Times are in UTC.
+- The font covers Western European letters, Greek and common symbols. Other characters are
+  printed as "?", and the PDF says so. The saved content keeps them.
+
+### Accounts
+
+`app/accounts` holds accounts, sessions and emailed links. `get_current_user_id` in
+`app/api/dependencies.py` is the only place that decides who is asking, for every endpoint.
+
+- The session is an HttpOnly cookie. The frontend must send requests with
+  `credentials: "include"`, and its address must be in `TRUSAMPLE_CORS_ORIGINS`. Serve both
+  from the same site, such as app.example.org and api.example.org.
+- Changes that another website asks the browser to make are refused (`check_origin`).
+- An account exists once its address is confirmed, with the link and the password from the
+  sign-up. Anyone can sign up with any address, so the link alone is not enough. Links work
+  once: 24 hours for a confirmation, 1 hour for a new password. A new password ends every
+  session.
+- The frontend has no pages behind these links yet, so `pages.py` serves two small ones
+  under `/account`.
+- Passwords, links and sessions are stored as hashes only, and never logged.
+- No answer tells whether an address has an account. The job that sends the email decides
+  whether there is anything to send, so the time of an answer doesn't tell either.
+- Per 15 minutes: 10 failed sign-ins per address and place, 50 per address, 100 per place,
+  and 200 sign-ins of any kind per place. Per hour: 5 emails per address and place, 20 per
+  address, 50 per place.
+- A browser that an account signed in with has limits of its own, so that strangers can't
+  lock the owner out. A second cookie recognises it. That cookie signs nobody in.
+- At most 12 passwords are checked at once. More are refused with "Try again in a moment".
+- Without a session, a request may have 20 KB. With one, 1 MB, and only uploads may be as
+  large as `TRUSAMPLE_MAX_REQUEST_SIZE_BYTES`.
+- Once the frontend's or the API's address, or one in `TRUSAMPLE_CORS_ORIGINS`, is public,
+  the app doesn't start with `dev_header`, with emails in the log, or with an API address
+  that is missing or without https.
+- Behind a proxy, start uvicorn with `--forwarded-allow-ips` and the proxy's address.
+  Otherwise everyone seems to come from the same place.
+
+## How a project is deleted
+
+`DELETE /api/v1/projects/{id}` deletes a project with everything in it, and can't be undone
+(`project_brain/deletion.py`). Single runs and activity can't be deleted.
+
+- All records go in one transaction. The tables are found by following foreign keys that
+  are never empty, so a new table is included by itself.
+- A background job then deletes the project's folder in the storage directory. Keep every
+  file of a project in that folder.
+- `retired_numbers` remembers the highest run and report numbers that were deleted, because
+  a downloaded PDF may still name them. Get new numbers from `database/numbers.py`.
+- A job that is still working on the project finds nothing to save its result to.
+
+## How background jobs work
+
+`app/jobs` runs work that takes longer than a request. Jobs are rows in the `jobs` table,
+done by threads inside the application (`TRUSAMPLE_JOB_WORKERS`).
+
+- Register each kind in `create_app()`. Add a job in the same transaction as the record it
+  is about, and call `record_activity()` in the transaction of the change it describes.
+- If the server stops during a job, the job is started again about a minute later. Doing it
+  twice must therefore be harmless. After three interrupted attempts it fails.
+- A job that raises an error fails at once, and `on_failure` marks its record as failed.
+- `payload` holds IDs only.
+
+## Changing the database
+
+- After changing models: `python -m alembic revision --autogenerate -m "description"`.

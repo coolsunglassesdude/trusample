@@ -1,0 +1,16 @@
+fastapi>=0.168,<1
+uvicorn[standard]>=0.30
+python-multipart>=0.0.18
+pydantic-settings>=2.4,<3
+SQLAlchemy>=2.0,<3
+alembic>=1.13,<2
+psycopg[binary]>=3.2,<4
+openpyxl>=3.1,<4
+# openpyxl uses defusedxml automatically to block XML entity-expansion attacks.
+defusedxml>=0.7.1
+pypdf>=7.4,<8
+# Lets pypdf read protected PDFs that open without a password.
+cryptography>=44
+anthropic>=2.25,<3
+# Writes the PDF reports, and brings the font they use.
+reportlab>=5,<6

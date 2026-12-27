@@ -1,0 +1,96 @@
+"""Deleting a project with everything in it."""
+
+import logging
+import time
+import uuid
+
+from sqlalchemy import ColumnElement, Table, delete, select
+from sqlalchemy.orm import Session
+
+from app.database.models import Base, Project
+from app.database.numbers import retire_numbers
+from app.ingestion.storage import OriginalStorage
+from app.jobs.queue import JobFailure, JobKind, JobQueue
+from app.project_brain.errors import ConflictError
+from app.project_brain.transactions import transaction
+
+# Log IDs only: names may be sensitive.
+logger = logging.getLogger(__name__)
+
+DELETE_PROJECT_FILES = "delete_project_files"
+_ATTEMPTS = 3
+# Windows can't delete a file that is being read, such as by a job or a download.
+_FILE_WAITS = (0.5, 1, 2, 4, 8)
+
+
+class ProjectDeletionService:
+    def __init__(self, session: Session, jobs: JobQueue):
+        self._session = session
+        self._jobs = jobs
+
+    def delete(self, project_id: uuid.UUID) -> None:
+        """Delete all records, or none, and queue the deletion of the files.
+
+        The caller must already have checked access to the project. Jobs that still work
+        on it find nothing to save their result to.
+        """
+        for attempt in range(1, _ATTEMPTS + 1):
+            try:
+                with transaction(
+                    self._session,
+                    "project_in_use",
+                    "Something was added to this project just now. Try again.",
+                ):
+                    self._delete_records(project_id)
+                break
+            except ConflictError:
+                if attempt == _ATTEMPTS:
+                    raise
+        logger.info("Project deleted id=%s", project_id)
+
+    def _delete_records(self, project_id: uuid.UUID) -> None:
+        retire_numbers(self._session, project_id)
+        for table, is_owned in reversed(_owned_rows(project_id).items()):
+            self._session.execute(delete(table).where(is_owned))
+        payload = {"project_id": str(project_id)}
+        self._jobs.add(self._session, DELETE_PROJECT_FILES, payload)
+
+
+def _owned_rows(project_id: uuid.UUID) -> dict[Table, ColumnElement[bool]]:
+    """Which rows of which tables belong to a project. Parents come first.
+
+    Found by following the foreign keys, so that no table can be forgotten. Only those
+    that are always filled in count: the others may be empty for a row of the project.
+    """
+    owned = {Project.__table__: Project.__table__.c.id == project_id}
+    for table in Base.metadata.sorted_tables:
+        parents = {
+            key.column.table: key
+            for key in table.foreign_keys
+            if key.column.table in owned and not key.parent.nullable
+        }
+        if table in owned or not parents:
+            continue
+        # The project itself if possible, because that needs no other table.
+        parent = next((p for p in owned if p in parents))
+        key = parents[parent]
+        owned[table] = key.parent.in_(select(key.column).where(owned[parent]))
+    return owned
+
+
+def register_project_jobs(jobs: JobQueue, storage: OriginalStorage) -> None:
+    def run(session: Session, payload: dict) -> None:
+        # All files of a project are stored in a folder named after it.
+        folder = str(uuid.UUID(payload["project_id"]))
+        for wait in _FILE_WAITS:
+            try:
+                return storage.discard_folder(folder)
+            except OSError:
+                time.sleep(wait)
+        storage.discard_folder(folder)
+
+    def on_failure(session: Session, payload: dict, failure: JobFailure) -> None:
+        # Nothing shows the project any more, so only an administrator can act.
+        logger.error("Files not deleted project=%s", payload["project_id"])
+
+    jobs.register(DELETE_PROJECT_FILES, JobKind(run, on_failure))
