@@ -276,6 +276,7 @@ def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
     }
     assert len(new_rows["jobs"]) == 4
 
+    command.upgrade(config, "head")  # as the application expects
     app = create_app(Settings(_env_file=None))
     worker = JobWorker(app.state.session_factory, app.state.jobs)
     while worker.run_next():
@@ -297,5 +298,62 @@ def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
     app.state.engine.dispose()
 
     command.downgrade(config, "0012")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()
+
+
+def test_mappings_and_research_sets_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'mappings.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0013")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        project = _add_old_project(session).hex
+        session.commit()
+    now = "2026-01-01 00:00:00.000000"
+    row = {"id": project, "now": now}
+    with engine.begin() as connection:
+        for statement in (
+            "INSERT INTO experiments (id, project_id, name, created_by, created_at)"
+            " VALUES (:id, :id, 'Trial', 'alice', :now)",
+            "INSERT INTO project_files (id, project_id, original_filename, source_type,"
+            " lineage_key, version, file_type, size_bytes, sha256, storage_key,"
+            " processing_status, uploaded_by, uploaded_at) VALUES (:id, :id, 'a.csv',"
+            " 'local_upload', 'a', 1, 'csv', 1, 'x', 'a.csv', 'completed', 'alice', :now)",
+            "INSERT INTO datasets (id, project_id, experiment_id, file_id, file_version,"
+            " header_row, inspection, created_by, created_at)"
+            " VALUES (:id, :id, :id, :id, 1, 1, '{}', 'alice', :now)",
+            "INSERT INTO column_mappings (dataset_id, column_position, role,"
+            " methodology_version, confirmed_by, confirmed_at)"
+            " VALUES (:id, 1, 'sample_id', 1, 'alice', :now)",
+            "INSERT INTO named_datasets (id, project_id, experiment_id, name, name_key,"
+            " description, created_by, created_at)"
+            " VALUES (:id, :id, :id, 'A', 'a', '', 'alice', :now)",
+            "INSERT INTO dataset_versions (id, dataset_id, version, file_id, status,"
+            " table_id) VALUES (:id, :id, 1, :id, 'processed', :id)",
+            "INSERT INTO documents (id, project_id, file_id, category, status)"
+            " VALUES (:id, :id, :id, 'methodology', 'processed')",
+        ):
+            connection.execute(text(statement), row)
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0014")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    added = {
+        "dataset_mappings", "preparation_entries", "research_sets", "research_passages",
+    }  # fmt: skip
+    assert new_rows == rows | {name: [] for name in added}
+
+    with engine.begin() as connection:  # rolling back also works once they are used
+        for statement in (
+            "INSERT INTO dataset_mappings VALUES (:id, :id, 1, 'Yield', 'alice', :now)",
+            "INSERT INTO preparation_entries VALUES (:id, :id, 1, 'Did', 'alice', :now)",
+            "INSERT INTO research_sets VALUES (:id, 'alice', :now)",
+            "INSERT INTO research_passages VALUES (:id, :id, 1, :id, 's', 't', '[]', 1)",
+        ):
+            connection.execute(text(statement), row)
+    command.downgrade(config, "0013")
     assert _contents(engine) == (tables, rows)
     engine.dispose()

@@ -27,7 +27,7 @@ def suggest_requirements(passages: Iterable[DocumentPassage]) -> list[Suggestion
     candidates = find_candidates(passages).candidates
     found: dict[tuple, Suggestion] = {}
     for (page, section), group in groupby(candidates, lambda c: (c.page, c.section)):
-        source = _source(page, section)
+        source = describe_source(page, section)
         for kind, statement in _statements(list(group)):
             suggestion = Suggestion(kind, capitalize(statement), source)
             if len(suggestion.statement) <= MAX_STATEMENT_CHARACTERS:
@@ -35,7 +35,7 @@ def suggest_requirements(passages: Iterable[DocumentPassage]) -> list[Suggestion
     return list(found.values())
 
 
-def _source(page: int | None, section: str | None) -> str:
+def describe_source(page: int | None, section: str | None) -> str:
     """Never empty: without a source, the frontend shows "Added by you"."""
     parts = [f"Page {page}" if page else None, section]
     return ", ".join(part for part in parts if part) or "Document text"

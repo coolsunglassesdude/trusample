@@ -1,31 +1,16 @@
-"""Everything the Dataset Overview screen shows for one version. Read-only.
-
-Column mappings and the Research Set don't exist here yet, so every column is unmapped.
-"""
+"""Everything the Dataset Overview screen shows for one version. Read-only."""
 
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
-
-from app.database.models import (
-    DatasetStatus,
-    Document,
-    DocumentCategory,
-    DocumentRequirement,
-    DocumentStatus,
-    ProjectFile,
-    RequirementDecision,
-    RequirementType,
-)
+from app.database.models import DatasetStatus, PreparationEntry, ProjectFile
 from app.dataset.profile import TableProfile
+from app.dataset.research_set import ResearchSetService, ResearchSetView
+from app.dataset.variable_mapping import MethodologyChoice, VariableMappingService
 from app.dataset.versions import DataRow, DatasetVersionService, VersionView
-from app.documents.statements import list_variables
 from app.project_brain.errors import BrainError
-from app.workspace.service import MethodologyRef
 
 PREVIEW_ROWS = 15
 
@@ -52,20 +37,24 @@ class DatasetOverview:
     profile: TableProfile | None
     preview: Sequence[DataRow]
     error: str | None
-    methodologies: list[MethodologyRef]
-    methodology: MethodologyRef | None
-    unverified_methodology: MethodologyRef | None
-    variables: list[str]
+    choice: MethodologyChoice
     log: list[LogEntry]
+    research_set: ResearchSetView | None
     readiness: list[ReadinessItem]
 
 
 class DatasetOverviewService:
     """Callers must already have checked access to the project."""
 
-    def __init__(self, session: Session, versions: DatasetVersionService):
-        self._session = session
+    def __init__(
+        self,
+        versions: DatasetVersionService,
+        mappings: VariableMappingService,
+        research_sets: ResearchSetService,
+    ):
         self._versions = versions
+        self._mappings = mappings
+        self._research_sets = research_sets
 
     def get(
         self,
@@ -86,78 +75,38 @@ class DatasetOverviewService:
         elif view.version.status is DatasetStatus.FAILED:
             error = view.version.failure_reason
 
-        documents = self._methodology_documents(view)
-        verified = [ref for ref, _ in documents if ref.verified]
-        chosen = next(
-            (ref for ref in verified if ref.document_id == methodology_id),
-            verified[0] if verified else None,
-        )
-        unverified = next(
-            (ref for ref, status in documents if status is DocumentStatus.NEEDS_REVIEW),
-            None,
-        )
+        columns = [column.name for column in profile.columns] if profile else []
+        choice = self._mappings.choose(view, columns, methodology_id)
+        research_set = self._research_sets.get(view.version.id)
+        entries = self._versions.log_entries(view.version.id)
         return DatasetOverview(
             version=view,
             versions=self._versions.version_numbers(dataset_id),
             profile=profile,
             preview=preview,
             error=error,
-            methodologies=verified,
-            methodology=chosen,
-            unverified_methodology=unverified,
-            variables=self._variables(chosen.document_id) if chosen else [],
-            log=_log(view.file, profile),
-            readiness=_readiness(profile, chosen, unverified),
+            choice=choice,
+            log=_log(view.file, profile, entries),
+            research_set=research_set,
+            readiness=_readiness(profile, choice, research_set),
         )
 
-    def _methodology_documents(
-        self, view: VersionView
-    ) -> list[tuple[MethodologyRef, DocumentStatus]]:
-        """Those that apply to the dataset's experiment, the newest first."""
-        rows = self._session.execute(
-            select(Document, ProjectFile)
-            .join(ProjectFile, ProjectFile.id == Document.file_id)
-            .where(
-                Document.project_id == view.dataset.project_id,
-                Document.category == DocumentCategory.METHODOLOGY,
-                or_(
-                    Document.experiment_id.is_(None),
-                    Document.experiment_id == view.dataset.experiment_id,
-                ),
-            )
-            .order_by(ProjectFile.uploaded_at.desc(), Document.id)
-        )
-        return [
-            (
-                MethodologyRef(
-                    document_id=document.id,
-                    filename=file.original_filename,
-                    version=file.version,
-                    verified=document.verified is True,
-                ),
-                document.status,
-            )
-            for document, file in rows
-        ]
 
-    def _variables(self, document_id: uuid.UUID) -> list[str]:
-        statements = self._session.scalars(
-            select(DocumentRequirement.statement)
-            .where(
-                DocumentRequirement.document_id == document_id,
-                DocumentRequirement.kind == RequirementType.REQUIRED_VARIABLES,
-                DocumentRequirement.decision == RequirementDecision.CONFIRMED,
-            )
-            .order_by(DocumentRequirement.position)
-        )
-        names = (name for text in statements for name in list_variables(text))
-        return list(dict.fromkeys(names))
+def _log(
+    file: ProjectFile, profile: TableProfile | None, decided: Sequence[PreparationEntry]
+) -> list[LogEntry]:
+    """What was done, what was deliberately not done, and what the researcher did."""
+    automatic = _automatic(file, profile) if profile else []
+    return [
+        LogEntry(f"auto-{number}", kind, description, file.uploaded_at)
+        for number, (kind, description) in enumerate(automatic)
+    ] + [
+        LogEntry(str(entry.id), "researcher", entry.description, entry.occurred_at)
+        for entry in decided
+    ]
 
 
-def _log(file: ProjectFile, profile: TableProfile | None) -> list[LogEntry]:
-    """What was done, and what was deliberately not done."""
-    if profile is None:
-        return []
+def _automatic(file: ProjectFile, profile: TableProfile) -> list[tuple[str, str]]:
     entries = [
         ("system", f"Created a working copy of {file.original_filename}"),
         (
@@ -188,18 +137,22 @@ def _log(file: ProjectFile, profile: TableProfile | None) -> list[LogEntry]:
                 "missing. Save the file in Excel and upload it as a new version",
             )
         )
-    return [
-        LogEntry(f"auto-{number}", kind, description, file.uploaded_at)
-        for number, (kind, description) in enumerate(entries)
-    ]
+    return entries
 
 
 def _readiness(
     profile: TableProfile | None,
-    methodology: MethodologyRef | None,
-    unverified: MethodologyRef | None,
+    choice: MethodologyChoice,
+    research_set: ResearchSetView | None,
 ) -> list[ReadinessItem]:
     is_read = profile is not None
+    methodology, unverified = choice.methodology, choice.unverified
+    confirmed, undecided = len(choice.confirmed), len(choice.undecided)
+    mapping_detail = f"{_count(confirmed, 'column')} confirmed"
+    if not methodology:
+        mapping_detail = "Needs verified methodology"
+    elif undecided:
+        mapping_detail = f"{_count(undecided, 'column')} waiting for you"
     methodology_detail = "None applies to this experiment"
     if methodology:
         methodology_detail = f"{methodology.filename} v{methodology.version}"
@@ -215,8 +168,8 @@ def _readiness(
         ),
         ReadinessItem(
             "mappings",
-            False,
-            "0 columns confirmed" if methodology else "Needs verified methodology",
+            methodology is not None and not undecided and confirmed > 0,
+            mapping_detail,
         ),
         ReadinessItem(
             "preparation",
@@ -224,7 +177,13 @@ def _readiness(
             "Working copy created, no values changed" if is_read else "No working copy",
         ),
         ReadinessItem("methodology", methodology is not None, methodology_detail),
-        ReadinessItem("research_set", False, "Not prepared yet"),
+        ReadinessItem(
+            "research_set",
+            research_set is not None,
+            _count(len(research_set.passages), "passage")
+            if research_set
+            else "Not prepared yet",
+        ),
     ]
 
 

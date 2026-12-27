@@ -8,6 +8,7 @@ from app.api.v1.schemas import Schema, Timestamp
 from app.database.models import DatasetStatus, DocumentCategory
 from app.dataset.overview import DatasetOverview
 from app.dataset.profile import ColumnType
+from app.dataset.research_set import PassageView
 from app.dataset.versions import DataRow, VersionView
 
 
@@ -36,6 +37,17 @@ class DatasetVersionSummary(DatasetVersionRef):
             experiment_name=view.experiment_name,
             is_latest=view.version.version == view.latest_version,
         )
+
+
+class MethodologySelection(Schema):
+    """None lets the backend choose, exactly as for the overview."""
+
+    methodology_id: uuid.UUID | None
+
+
+class MappingInput(MethodologySelection):
+    column: str
+    variable: str | None
 
 
 class RowPage(Schema):
@@ -73,7 +85,7 @@ class PreparationEntry(Schema):
 
 
 class ResearchPassage(Schema):
-    id: str
+    id: uuid.UUID
     document_id: uuid.UUID
     filename: str
     document_version: int
@@ -82,6 +94,20 @@ class ResearchPassage(Schema):
     text: str
     matched_terms: list[str]
     relevance: float
+
+    @classmethod
+    def from_view(cls, view: PassageView) -> "ResearchPassage":
+        return cls(
+            id=view.passage.id,
+            document_id=view.document.id,
+            filename=view.file.original_filename,
+            document_version=view.file.version,
+            category=view.document.category,
+            source=view.passage.source,
+            text=view.passage.text,
+            matched_terms=view.passage.matched_terms,
+            relevance=view.passage.relevance,
+        )
 
 
 class ResearchSet(Schema):
@@ -114,7 +140,7 @@ class DatasetOverviewRecord(Schema):
     @classmethod
     def from_view(cls, view: DatasetOverview) -> "DatasetOverviewRecord":
         profile = view.profile
-        columns = profile.columns if profile else []
+        choice, research_set = view.choice, view.research_set
         return cls(
             dataset=DatasetVersionSummary.from_view(view.version),
             project_id=view.version.dataset.project_id,
@@ -125,19 +151,20 @@ class DatasetOverviewRecord(Schema):
                 row_count=profile.row_count,
                 missing_values=profile.missing_values,
                 duplicate_rows=profile.duplicate_rows,
-                columns=columns,
+                columns=profile.columns,
                 preview=view.preview,
             ),
             inspection_error=view.error,
-            methodologies=view.methodologies,
-            methodology=view.methodology,
-            unverified_methodology=view.unverified_methodology,
-            variables=view.variables,
-            mappings=[
-                ColumnMapping(column=column.name, variable=None, status="unmapped")
-                for column in columns
-            ],
+            methodologies=choice.methodologies,
+            methodology=choice.methodology,
+            unverified_methodology=choice.unverified,
+            variables=choice.variables,
+            mappings=choice.links,
             log=view.log,
-            research_set=None,
+            research_set=research_set
+            and ResearchSet(
+                prepared_at=research_set.prepared_at,
+                passages=[ResearchPassage.from_view(p) for p in research_set.passages],
+            ),
             readiness=view.readiness,
         )

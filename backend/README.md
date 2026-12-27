@@ -241,6 +241,9 @@ first endpoints, under `/api/projects`, keep working as before.
 | `datasets.getOverview` | `GET …/datasets/{datasetId}/versions/{version}?methodologyId=` |
 | `datasets.listRows` | `GET …/versions/{version}/rows?page=&pageSize=` |
 | `datasets.downloadOriginal` | `GET …/versions/{version}/original` |
+| `datasets.setMapping` | `PUT …/versions/{version}/mappings` |
+| `datasets.confirmSuggestedMappings` | `POST …/versions/{version}/mappings/confirm-suggested` |
+| `datasets.prepareResearchSet` | `POST …/versions/{version}/research-set` |
 
 `app/workspace` works out every count from the stored records when it is asked for.
 
@@ -257,7 +260,8 @@ An upload is a form with `file`, `category` and, unless it is about the whole pr
   must never count as met.
 - Reading a document again only replaces suggestions that nobody has decided on.
 - A verified version never changes. To correct it, upload a new version.
-- Deleting a document also deletes its original, unless other records use the file.
+- Deleting a document also deletes its original, unless other records use the file. Column
+  decisions made for it and its passages in Research Sets go with it.
 - These documents are separate from the methodology versions and research items of the
   first endpoints. Validation runs still use those.
 
@@ -279,6 +283,24 @@ An upload is a form with `file`, and for a new dataset also `name`, `experimentI
   missing there, but are always shown as written.
 - Rows are read from the original each time, so later pages of large files take longer.
 - These endpoints don't start a validation run. The frontend does that itself.
+
+### Column mappings and Research Sets
+
+- `variable_mapping.py` links columns to the variables of one verified methodology
+  document. It stores only decisions (`DatasetMapping`). Suggestions are worked out when
+  they are shown, and must never count as confirmed.
+- The same words are suggested, and sharing some words needs review. When names fit equally
+  well, nothing is picked: every candidate needs review, or the column stays unmapped.
+- Without a request, the overview uses the methodology used last for the version, then the
+  one that matches most columns, then the newest. Saving never switches to another one.
+- `research_set.py` searches the research context for the column names and the variables
+  confirmed for them. It compares words only, and sends nothing to Claude. Passages are
+  background for explanations, never a rule.
+- `relevance` is higher for more and for rarer matches. It is not a probability.
+- What researchers do is added to `PreparationEntry` and never changed. Use
+  `DatasetVersionService.preparing()` for every such change.
+- The first endpoints keep their own decisions (`ColumnMapping`), because those refer to
+  other methodology records. Validation runs still use those.
 
 ## How background jobs work
 

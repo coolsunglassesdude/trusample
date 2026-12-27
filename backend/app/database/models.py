@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     String,
@@ -474,6 +475,80 @@ class DatasetVersion(Base):
     )
     # Column names and counts only; never the data itself. See ``app/dataset/profile.py``.
     profile: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
+class DatasetMapping(Base):
+    """What a researcher decided about one column, for one methodology document."""
+
+    __tablename__ = "dataset_mappings"
+    __table_args__ = (
+        UniqueConstraint(
+            "version_id", "document_id", "variable", name="uq_dataset_mappings_variable"
+        ),
+    )
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset_versions.id"), primary_key=True
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id"), primary_key=True, index=True
+    )
+    # Counted from 1, as in the version's profile, which never changes.
+    column_position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    # None if the researcher decided that the column holds none of the variables.
+    variable: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(String(255))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PreparationEntry(Base):
+    """Something a researcher did to prepare a dataset version. Never changed."""
+
+    __tablename__ = "preparation_entries"
+    __table_args__ = (
+        UniqueConstraint(
+            "version_id", "position", name="uq_preparation_entries_position"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dataset_versions.id"))
+    position: Mapped[int]
+    description: Mapped[str] = mapped_column(Text)
+    user_id: Mapped[str] = mapped_column(String(255))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchSet(Base):
+    """Passages found for a dataset version. Background only, never a rule."""
+
+    __tablename__ = "research_sets"
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset_versions.id"), primary_key=True
+    )
+    prepared_by: Mapped[str] = mapped_column(String(255))
+    prepared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchPassage(Base):
+    """A copy, because a document's own passages change when it is read again."""
+
+    __tablename__ = "research_passages"
+    __table_args__ = (
+        UniqueConstraint("version_id", "position", name="uq_research_passages_position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("research_sets.version_id"))
+    position: Mapped[int]  # the most relevant first
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id"), index=True
+    )
+    source: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    matched_terms: Mapped[list] = mapped_column(JSON)
+    relevance: Mapped[float] = mapped_column(Float)  # from 0 to 1
 
 
 class Dataset(Base):

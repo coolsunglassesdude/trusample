@@ -6,8 +6,10 @@ job. The original is only ever read, and no version replaces another.
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import islice
 from typing import BinaryIO
 
@@ -24,6 +26,7 @@ from app.database.models import (
     DatasetVersion,
     Experiment,
     NamedDataset,
+    PreparationEntry,
     ProcessingStatus,
     ProjectFile,
 )
@@ -123,6 +126,19 @@ class DatasetVersionService:
             )
         return VersionView(*row)
 
+    def get_read(
+        self, project_id: uuid.UUID, dataset_id: uuid.UUID, version: int
+    ) -> VersionView:
+        """Refuses versions without a profile, and says why there is none."""
+        view = self.get(project_id, dataset_id, version)
+        if view.version.status is DatasetStatus.PROCESSING:
+            raise ConflictError(
+                "dataset_processing", "This dataset is still being processed."
+            )
+        if view.profile is None:
+            raise ConflictError("dataset_failed", view.version.failure_reason or "")
+        return view
+
     def version_numbers(self, dataset_id: uuid.UUID) -> Sequence[int]:
         """The latest first."""
         return self._session.scalars(
@@ -148,13 +164,7 @@ class DatasetVersionService:
         page_size: int,
     ) -> tuple[Sequence[DataRow], int]:
         """One page of the rows in file order, and the total number."""
-        view = self.get(project_id, dataset_id, version)
-        if view.version.status is DatasetStatus.PROCESSING:
-            raise ConflictError(
-                "dataset_processing", "This dataset is still being processed."
-            )
-        if view.profile is None:
-            raise ConflictError("dataset_failed", view.version.failure_reason or "")
+        view = self.get_read(project_id, dataset_id, version)
         rows = self.read_rows(view, start=(page - 1) * page_size, count=page_size)
         return rows, view.profile.row_count
 
@@ -171,6 +181,43 @@ class DatasetVersionService:
                 values = [as_text(value) for value in row[:width]]
                 found.append(values + [None] * (width - len(values)))
             return found
+
+    # Preparing
+
+    @contextmanager
+    def preparing(self, view: VersionView) -> Iterator[None]:
+        """Save researchers' changes to a version one after another."""
+        with self._saving():
+            self._names.lock_version(view.version.id)
+            # What was read before the lock may have changed since.
+            self._session.expire_all()
+            yield
+        self._session.expire_all()
+
+    def log(
+        self, view: VersionView, descriptions: Iterable[str], *, user_id: str, at: datetime
+    ) -> None:
+        """Add to the Transformation Log. Only inside ``preparing``."""
+        entries = self.log_entries(view.version.id)
+        last = entries[-1].position if entries else 0
+        for position, description in enumerate(descriptions, start=last + 1):
+            self._session.add(
+                PreparationEntry(
+                    version_id=view.version.id,
+                    position=position,
+                    description=description,
+                    user_id=user_id,
+                    occurred_at=at,
+                )
+            )
+
+    def log_entries(self, version_id: uuid.UUID) -> Sequence[PreparationEntry]:
+        """What researchers did, in order."""
+        return self._session.scalars(
+            select(PreparationEntry)
+            .where(PreparationEntry.version_id == version_id)
+            .order_by(PreparationEntry.position)
+        ).all()
 
     # Uploading
 

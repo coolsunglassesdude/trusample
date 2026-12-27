@@ -42,8 +42,26 @@ def display_names(names: Sequence[str | None]) -> list[str]:
 
 def detect_unit(name: str) -> str | None:
     """The unit in "Height (cm)" or "grain_yield_t_ha". Nothing is converted."""
-    written = split_unit(name)[1]
-    if written and re.fullmatch(UNIT, written):
+    written = _written_unit(name)
+    if written:
         return written
-    simple = re.sub(r"(?:[^\w%]|_)+", " ", name.lower()).strip()
+    simple = _simplify(name)
     return next((unit for end, unit in _ENDINGS if simple.endswith(f" {end}")), None)
+
+
+def to_words(name: str) -> tuple[str, ...]:
+    """The words of a name in lower case, without its unit."""
+    if _written_unit(name):
+        return tuple(_simplify(split_unit(name)[0]).split())
+    simple = _simplify(name)
+    unit = next((end for end, _ in _ENDINGS if simple.endswith(f" {end}")), "")
+    return tuple(simple.removesuffix(unit).split())
+
+
+def _written_unit(name: str) -> str | None:
+    unit = split_unit(name)[1]
+    return unit if unit and re.fullmatch(UNIT, unit) else None
+
+
+def _simplify(name: str) -> str:
+    return re.sub(r"(?:[^\w%]|_)+", " ", name.lower()).strip()

@@ -104,6 +104,15 @@ class NamedDatasetRepository:
         )
         return self._session.scalar(numbers) or 0
 
+    def lock_version(self, version_id: uuid.UUID) -> None:
+        """Make other changes to a version wait, on SQLite as well."""
+        self._session.execute(
+            update(DatasetVersion)
+            .where(DatasetVersion.id == version_id)
+            .values(version=DatasetVersion.version)
+            .execution_options(synchronize_session=False)
+        )
+
     def dataset_of(self, table_id: uuid.UUID | None) -> uuid.UUID | None:
         """The named dataset that a table is a version of."""
         return self._session.scalar(

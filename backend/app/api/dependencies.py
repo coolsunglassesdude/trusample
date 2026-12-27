@@ -12,7 +12,9 @@ from app.database.repositories import FileRepository, ProjectRepository
 from app.dataset.mapping import MappingService
 from app.dataset.overview import DatasetOverviewService
 from app.dataset.preparation import PreparationService
+from app.dataset.research_set import ResearchSetService
 from app.dataset.service import DatasetService
+from app.dataset.variable_mapping import VariableMappingService
 from app.dataset.versions import DatasetVersionService
 from app.documents.service import DocumentService
 from app.explanation.service import ExplanationService
@@ -169,10 +171,32 @@ DatasetVersionDep = Annotated[
 ]
 
 
-def get_dataset_overview_service(
+def get_variable_mapping_service(
     session: SessionDep, versions: DatasetVersionDep
+) -> VariableMappingService:
+    return VariableMappingService(session, versions)
+
+
+VariableMappingDep = Annotated[
+    VariableMappingService, Depends(get_variable_mapping_service)
+]
+
+
+def get_research_set_service(
+    session: SessionDep, versions: DatasetVersionDep, mappings: VariableMappingDep
+) -> ResearchSetService:
+    return ResearchSetService(session, versions, mappings)
+
+
+ResearchSetDep = Annotated[ResearchSetService, Depends(get_research_set_service)]
+
+
+def get_dataset_overview_service(
+    versions: DatasetVersionDep,
+    mappings: VariableMappingDep,
+    research_sets: ResearchSetDep,
 ) -> DatasetOverviewService:
-    return DatasetOverviewService(session, versions)
+    return DatasetOverviewService(versions, mappings, research_sets)
 
 
 def get_document_service(

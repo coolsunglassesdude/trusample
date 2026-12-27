@@ -18,6 +18,7 @@ from app.activity.log import record_activity
 from app.config import Settings
 from app.database.models import (
     ActivityType,
+    DatasetMapping,
     Document,
     DocumentCategory,
     DocumentPassage,
@@ -28,6 +29,7 @@ from app.database.models import (
     ProjectFile,
     RequirementDecision,
     RequirementType,
+    ResearchPassage,
     utc_now,
 )
 from app.database.repositories import FileRepository
@@ -197,7 +199,11 @@ class DocumentService:
     def remove(
         self, project_id: uuid.UUID, document_id: uuid.UUID, *, user_id: str
     ) -> None:
-        """Delete a document, its requirements, its text and its original."""
+        """Delete a document, its original, and everything that was taken from it.
+
+        Column decisions made for a methodology go with it. The Transformation Log keeps
+        what was decided.
+        """
         file = self.get(project_id, document_id).file
         with transaction(
             self._session, "document_in_use", "Other records refer to this document."
@@ -206,6 +212,8 @@ class DocumentService:
                 delete(DocumentRequirement).where(
                     DocumentRequirement.document_id == document_id
                 ),
+                delete(DatasetMapping).where(DatasetMapping.document_id == document_id),
+                delete(ResearchPassage).where(ResearchPassage.document_id == document_id),
                 delete(Document).where(Document.id == document_id),
                 delete(DocumentPassage).where(DocumentPassage.file_id == file.id),
                 delete(ProjectFile).where(ProjectFile.id == file.id),

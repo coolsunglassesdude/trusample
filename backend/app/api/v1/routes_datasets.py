@@ -11,11 +11,15 @@ from app.api.dependencies import (
     DatasetOverviewDep,
     DatasetVersionDep,
     OwnProject,
+    ResearchSetDep,
+    VariableMappingDep,
 )
 from app.api.v1 import files
 from app.api.v1.dataset_schemas import (
     DatasetOverviewRecord,
     DatasetVersionSummary,
+    MappingInput,
+    MethodologySelection,
     RowPage,
 )
 from app.api.v1.project_schemas import DatasetVersionRef
@@ -105,6 +109,61 @@ def list_rows(
         project_id, dataset_id, version, page=page, page_size=page_size
     )
     return RowPage(items=rows, total=total)
+
+
+@router.put("/{dataset_id}/versions/{version}/mappings")
+def set_mapping(
+    project_id: OwnProject,
+    dataset_id: uuid.UUID,
+    version: Version,
+    user_id: CurrentUserId,
+    mappings: VariableMappingDep,
+    overviews: DatasetOverviewDep,
+    body: MappingInput,
+) -> DatasetOverviewRecord:
+    """Record which variable a column holds. Without one, it is left unmapped."""
+    mappings.set(project_id, dataset_id, version, **dict(body), user_id=user_id)
+    return DatasetOverviewRecord.from_view(
+        overviews.get(
+            project_id, dataset_id, version, methodology_id=body.methodology_id
+        )
+    )
+
+
+@router.post("/{dataset_id}/versions/{version}/mappings/confirm-suggested")
+def confirm_suggested_mappings(
+    project_id: OwnProject,
+    dataset_id: uuid.UUID,
+    version: Version,
+    user_id: CurrentUserId,
+    mappings: VariableMappingDep,
+    overviews: DatasetOverviewDep,
+    body: MethodologySelection,
+) -> DatasetOverviewRecord:
+    """Confirm every exact match. Uncertain matches are left for the researcher."""
+    mappings.confirm_suggested(
+        project_id, dataset_id, version, **dict(body), user_id=user_id
+    )
+    return DatasetOverviewRecord.from_view(
+        overviews.get(project_id, dataset_id, version, **dict(body))
+    )
+
+
+@router.post("/{dataset_id}/versions/{version}/research-set")
+def prepare_research_set(
+    project_id: OwnProject,
+    dataset_id: uuid.UUID,
+    version: Version,
+    user_id: CurrentUserId,
+    research_sets: ResearchSetDep,
+    overviews: DatasetOverviewDep,
+    body: MethodologySelection,
+) -> DatasetOverviewRecord:
+    """Find related passages. This replaces what was found before."""
+    research_sets.prepare(project_id, dataset_id, version, **dict(body), user_id=user_id)
+    return DatasetOverviewRecord.from_view(
+        overviews.get(project_id, dataset_id, version, **dict(body))
+    )
 
 
 @router.get("/{dataset_id}/versions/{version}/original")
