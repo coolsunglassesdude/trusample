@@ -11,6 +11,8 @@ from sqlalchemy.orm import sessionmaker
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
+from app.accounts import pages
+from app.accounts.emails import register_account_jobs
 from app.api import (
     routes_brain,
     routes_datasets,
@@ -53,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logger.warning(
             "AUTH_MODE=dev_header trusts any X-User-Id header. Never deploy this."
         )
+    if settings.email_mode == "log":
+        logger.warning("EMAIL_MODE=log writes emails to this log. Never deploy this.")
 
     app = FastAPI(title="TruSample API", lifespan=_run_background_jobs)
     app.state.settings = settings
@@ -68,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.jobs, app.state.storage, settings, app.state.claude
     )
     register_report_jobs(app.state.jobs, app.state.storage)
+    register_account_jobs(app.state.jobs, settings)
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)
@@ -78,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_origins=settings.cors_origins,
             allow_methods=["*"],
             allow_headers=["*"],
+            allow_credentials=settings.auth_mode == "accounts",  # the session cookie
             expose_headers=["Content-Disposition"],  # the name of a downloaded file
         )
 
@@ -93,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_datasets.router)
     app.include_router(routes_validation.router)
     app.include_router(v1.router)
+    app.include_router(pages.router)
     return app
 
 

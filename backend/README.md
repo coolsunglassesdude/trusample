@@ -2,27 +2,33 @@
 
 FastAPI service. Implements file integration, the common ingestion pipeline,
 document text extraction, Project Brain (experimental methodology and research context),
-dataset inspection and column mapping, validation, explanations by Claude, and PDF
-reports.
+dataset inspection and column mapping, validation, explanations by Claude, PDF reports,
+and accounts.
 
 ## Run locally (PowerShell, from `backend/`)
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env          # then set TRUSAMPLE_AUTH_MODE=dev_header
+Copy-Item .env.example .env          # then set TRUSAMPLE_EMAIL_MODE=log
 .venv\Scripts\python -m alembic upgrade head
-.venv\Scripts\python -m app.create_dev_project "Plant growth" alice   # prints a project ID
 .venv\Scripts\python -m uvicorn app.main:create_app --factory --reload
 ```
 
-Interactive API docs: http://127.0.0.1:8000/docs
+Interactive API docs: http://localhost:8000/docs. Sign up there or in the frontend, and
+open the link that appears in the server's log. Use `localhost`, not `127.0.0.1`: a session
+only works for the name it was made with.
+
+To try the API without an account, set `TRUSAMPLE_AUTH_MODE=dev_header`:
 
 ```powershell
+.venv\Scripts\python -m app.create_dev_project "Plant growth" alice   # prints a project ID
 curl.exe -H "X-User-Id: alice" -F "files=@plants.csv" http://127.0.0.1:8000/api/projects/PROJECT_ID/files
 ```
 
-`dev_header` trusts whatever user ID the caller sends. Never deploy with it.
+`dev_header` trusts whatever user ID the caller sends. Never deploy with it. To give the
+projects of such a user to an account:
+`python -m app.assign_projects alice name@example.org`.
 
 ## Test
 
@@ -227,6 +233,10 @@ first endpoints, under `/api/projects`, keep working as before.
 
 | Frontend method | Endpoint |
 | --- | --- |
+| `auth.signUp`, `resendVerification` | `POST /auth/sign-up`, `/auth/resend-verification` |
+| `auth.signIn` | `POST /auth/sign-in` |
+| `auth.requestPasswordReset` | `POST /auth/request-password-reset` |
+| (not in the frontend yet) | `POST /auth/sign-out`, `/auth/confirm-email`, `/auth/reset-password` |
 | `dashboard.getOverview` | `GET /dashboard` |
 | `projects.list`, `create` | `GET`, `POST /projects` |
 | `projects.get`, `update` | `GET`, `PUT /projects/{id}` |
@@ -375,6 +385,27 @@ uses the same key, client and reliability checks as the first endpoints.
 - At most 500 row numbers are listed per finding. Times are in UTC.
 - The font covers Western European letters, Greek and common symbols. Other characters are
   printed as "?", and the PDF says so. The saved content keeps them.
+
+### Accounts
+
+`app/accounts` holds accounts, sessions and emailed links. `get_current_user_id` in
+`app/api/dependencies.py` is the only place that decides who is asking, for every endpoint.
+
+- The session is an HttpOnly cookie. The frontend must send requests with
+  `credentials: "include"`, and its address must be in `TRUSAMPLE_CORS_ORIGINS`. Serve both
+  from the same site, such as app.example.org and api.example.org.
+- Changes that another website asks the browser to make are refused (`check_origin`).
+- An account exists once its address is confirmed. Links work once: 24 hours for a
+  confirmation, 1 hour for a new password. A new password ends every session.
+- The frontend has no pages behind these links yet, so `pages.py` serves two small ones
+  under `/account`.
+- Passwords, links and sessions are stored as hashes only, and never logged.
+- No answer tells whether an address has an account. The job that sends the email decides
+  whether there is anything to send, so the time of an answer doesn't tell either.
+- Per 15 minutes: 10 failed sign-ins per address and place, 50 per address, 100 per place.
+  Per hour: 5 emails per address, 50 per place.
+- Behind a proxy, start uvicorn with `--forwarded-allow-ips` and the proxy's address.
+  Otherwise everyone seems to come from the same place.
 
 ## How background jobs work
 

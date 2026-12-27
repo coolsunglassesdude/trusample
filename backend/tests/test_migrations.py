@@ -467,3 +467,32 @@ def test_reports_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     command.downgrade(config, "0016")
     assert _contents(engine) == (tables, rows)
     engine.dispose()
+
+
+def test_accounts_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'accounts.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0017")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        _add_old_project(session)
+        session.commit()
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0018")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    added = {"accounts", "account_emails", "account_sessions", "account_attempts"}
+    assert new_rows == rows | {name: [] for name in added}
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
+                " VALUES ('1', 'send_account_email', '{}', 'queued', 0, '2026-01-01')"
+            )
+        )
+    command.downgrade(config, "0017")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()

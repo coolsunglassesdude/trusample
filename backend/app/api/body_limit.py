@@ -5,6 +5,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import error_response
 
+# Anyone may send these, so nothing large is read into memory.
+_AUTH_PREFIX, _AUTH_MAX_BYTES = "/api/v1/auth/", 20_000
 _DETAIL = {"code": "request_too_large", "message": "The upload is too large."}
 
 
@@ -18,8 +20,11 @@ class BodyLimitMiddleware:
             await self._app(scope, receive, send)
             return
 
+        max_bytes = self._max_bytes
+        if scope["path"].startswith(_AUTH_PREFIX):
+            max_bytes = min(max_bytes, _AUTH_MAX_BYTES)
         declared = dict(scope["headers"]).get(b"content-length", b"")
-        if declared.isdigit() and int(declared) > self._max_bytes:
+        if declared.isdigit() and int(declared) > max_bytes:
             response = error_response(scope["path"], 413, _DETAIL)
             await response(scope, receive, send)
             return
@@ -31,7 +36,7 @@ class BodyLimitMiddleware:
             nonlocal received
             message = await receive()
             received += len(message.get("body", b""))
-            if received > self._max_bytes:
+            if received > max_bytes:
                 raise HTTPException(413, _DETAIL)
             return message
 

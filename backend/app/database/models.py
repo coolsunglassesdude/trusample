@@ -884,6 +884,71 @@ class FindingExplanation(Base):
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Account(Base):
+    """Someone whose email address is confirmed. ``str(id)`` is their user ID."""
+
+    __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("email", name="uq_accounts_email"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(254))  # in lower case
+    name: Mapped[str] = mapped_column(String(120))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountEmailKind(str, enum.Enum):
+    CONFIRM = "confirm"
+    RESET = "reset"
+    ALREADY_REGISTERED = "already_registered"
+
+
+class AccountEmail(Base):
+    """An email that was asked for, and its link. Deleted once the link is used."""
+
+    __tablename__ = "account_emails"
+    __table_args__ = (UniqueConstraint("token_hash", name="uq_account_emails_token"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    kind: Mapped[AccountEmailKind] = mapped_column(_string_enum(AccountEmailKind))
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    # The account that a confirmation will create. None until a repeated one is sent.
+    name: Mapped[str | None] = mapped_column(String(120))
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    # None until it is sent.
+    token_hash: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountSession(Base):
+    """One browser that is signed in."""
+
+    __tablename__ = "account_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AccountAttempt(Base):
+    """A failed sign-in or a requested email. ``app/accounts/limits.py`` counts them."""
+
+    __tablename__ = "account_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
 class ReportType(str, enum.Enum):
     VALIDATION = "validation"
     EXPLANATIONS = "explanations"

@@ -7,6 +7,9 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.accounts import cookies
+from app.accounts.limits import network_of
+from app.accounts.service import AccountService, account_of
 from app.checks.service import DatasetRunService
 from app.config import Settings
 from app.database.repositories import FileRepository, ProjectRepository
@@ -47,17 +50,17 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def get_current_user_id(
-    settings: SettingsDep, x_user_id: Annotated[str | None, Header()] = None
+    request: Request,
+    settings: SettingsDep,
+    x_user_id: Annotated[str | None, Header()] = None,
 ) -> str:
-    """THE place to plug in real authentication.
-
-    Replace this body with verification of the chosen provider's session or
-    token, returning its stable user ID. Nothing else needs to change.
-    """
+    """The only place that decides who is asking."""
     if settings.auth_mode == "disabled":
         raise HTTPException(
             503, {"code": "auth_not_configured", "message": "Sign-in is not set up."}
         )
+    if settings.auth_mode == "accounts":
+        return _signed_in_user_id(request, settings)
     # "dev_header": trusts the caller. Local development only.
     if not x_user_id or len(x_user_id) > 255:
         raise HTTPException(
@@ -66,7 +69,44 @@ def get_current_user_id(
     return x_user_id
 
 
+def _signed_in_user_id(request: Request, settings: Settings) -> str:
+    cookies.check_origin(request, settings)
+    account_id = None
+    if token := cookies.read_session(request, settings):
+        # Not the request's own session, whose transaction must not start here.
+        with request.app.state.session_factory() as session:
+            account_id = account_of(session, token)
+    if account_id is None:
+        raise HTTPException(
+            401, {"code": "not_authenticated", "message": "Sign-in is required."}
+        )
+    return str(account_id)
+
+
 CurrentUserId = Annotated[str, Depends(get_current_user_id)]
+
+
+def allow_accounts(request: Request, settings: SettingsDep) -> None:
+    """For the routes that need no session."""
+    if settings.auth_mode != "accounts":
+        raise HTTPException(
+            503, {"code": "auth_not_configured", "message": "Sign-in is not set up."}
+        )
+    cookies.check_origin(request, settings)
+
+
+def get_client_address(request: Request) -> str:
+    return network_of(request.client and request.client.host)
+
+
+def get_account_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> AccountService:
+    return AccountService(session, settings, request.app.state.jobs)
+
+
+ClientAddress = Annotated[str, Depends(get_client_address)]
+AccountDep = Annotated[AccountService, Depends(get_account_service)]
 
 
 def require_project_access(

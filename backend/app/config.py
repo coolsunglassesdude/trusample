@@ -1,12 +1,14 @@
 """Environment-based configuration (prefix ``TRUSAMPLE_``)."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MB = 1024 * 1024
+_LOCAL = {"localhost", "127.0.0.1", "::1"}
 
 
 class Settings(BaseSettings):
@@ -17,8 +19,24 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./var/trusample.db"
     storage_dir: Path = Path("./var/originals")
 
-    # Fails closed: nothing is accessible until auth is deliberately configured.
-    auth_mode: Literal["disabled", "dev_header"] = "disabled"
+    # "accounts" is the real one. "dev_header" trusts any caller, and is for local
+    # development only. "disabled" refuses everything.
+    auth_mode: Literal["accounts", "dev_header", "disabled"] = "accounts"
+    session_days: int = Field(default=14, ge=1, le=90)
+    # Where people open the frontend, and where a browser reaches this API. Emails link to
+    # both, and session cookies are Secure if the API's address starts with https.
+    frontend_url: str = "http://localhost:3000"
+    api_url: str = "http://localhost:8000"
+
+    # Without email, existing accounts work, but nobody can sign up or reset a password.
+    # "log" writes the emails, with their links, to the server's log.
+    email_mode: Literal["disabled", "log", "smtp"] = "disabled"
+    email_from: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, gt=0, le=65535)
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
 
     max_file_size_bytes: int = Field(default=50 * MB, gt=0)
     max_request_size_bytes: int = Field(default=200 * MB, gt=0)
@@ -51,3 +69,34 @@ class Settings(BaseSettings):
 
     # Background jobs that may run at the same time.
     job_workers: int = Field(default=2, ge=1, le=16)
+
+    @field_validator("frontend_url", "api_url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ValueError("must be a full address, such as https://example.org")
+        if url.query or url.fragment:
+            raise ValueError("must not have anything after ? or #")
+        if url.scheme == "http" and url.hostname not in _LOCAL:
+            raise ValueError("must start with https, except on this computer")
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _check_accounts(self) -> Self:
+        if self.auth_mode == "accounts" and "*" in self.cors_origins:
+            raise ValueError(
+                "cors_origins can't be * because browsers send the session"
+            )
+        if self.email_mode == "log" and urlsplit(self.api_url).hostname not in _LOCAL:
+            raise ValueError(
+                "email_mode=log shows links to anyone who can read the log"
+            )
+        if self.email_mode == "smtp":
+            if not (self.smtp_host and self.email_from):
+                raise ValueError("email_mode=smtp needs smtp_host and email_from")
+            if bool(self.smtp_user) != bool(self.smtp_password):
+                raise ValueError("smtp_user and smtp_password belong together")
+            if self.smtp_security == "none" and self.smtp_host not in _LOCAL:
+                raise ValueError("smtp_security=none is only allowed on this computer")
+        return self
