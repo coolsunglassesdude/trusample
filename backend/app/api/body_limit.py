@@ -1,8 +1,9 @@
 """Stops oversized requests while they arrive, before they fill the disk."""
 
 from fastapi import HTTPException
-from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.api.errors import error_response
 
 _DETAIL = {"code": "request_too_large", "message": "The upload is too large."}
 
@@ -19,7 +20,8 @@ class BodyLimitMiddleware:
 
         declared = dict(scope["headers"]).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > self._max_bytes:
-            await JSONResponse({"detail": _DETAIL}, 413)(scope, receive, send)
+            response = error_response(scope["path"], 413, _DETAIL)
+            await response(scope, receive, send)
             return
 
         received = 0

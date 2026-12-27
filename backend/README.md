@@ -207,6 +207,29 @@ consolidated report; `GET .../explanations` returns every issue with its explana
   report are not affected.
 - Increase `PROMPT_VERSION` when the instructions change.
 
+## How /api/v1 works
+
+`/api/v1` is the API for the frontend, and uses the frontend's own names and values. The
+first endpoints, under `/api/projects`, keep working as before.
+
+- Base every body on `app/api/v1/schemas.py`: fields are camelCase and times are UTC, such
+  as `2026-01-31T09:30:00.000Z`.
+- Every error is `{"code": ..., "message": ...}`, with one of the frontend's six codes.
+  Raise the usual errors; `app/api/v1/errors.py` translates them.
+- To call the API from a browser on another address, set `TRUSAMPLE_CORS_ORIGINS`.
+
+## How background jobs work
+
+`app/jobs` runs work that takes longer than a request. Jobs are rows in the `jobs` table,
+done by threads inside the application (`TRUSAMPLE_JOB_WORKERS`).
+
+- Register each kind in `create_app()`. Add a job in the same transaction as the record it
+  is about, and call `record_activity()` in the transaction of the change it describes.
+- If the server stops during a job, the job is started again about a minute later. Doing it
+  twice must therefore be harmless. After three interrupted attempts it fails.
+- A job that raises an error fails at once, and `on_failure` marks its record as failed.
+- `payload` holds IDs only.
+
 ## Changing the database
 
 - After changing models: `python -m alembic revision --autogenerate -m "description"`.

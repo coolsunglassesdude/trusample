@@ -203,7 +203,13 @@ def test_methodology_is_the_one_the_run_used(check, claude, explain):
         for i in content["issues"]
     ]
     body = explain(check.run["id"])
-    assert "77" not in json.dumps(claude.sent)
+    # Compare the values themselves: searching the text for "77" also matches IDs.
+    assert [
+        requirement["value"]["count"]
+        for content in claude.sent
+        for requirement in content["verified_methodology"]
+        if requirement["kind"] == "sample_size"
+    ] == [9]
     for item in body["issues"]:
         requirement = item["issue"]["requirement"]
         used = [s["requirement_id"] for s in item["explanation"]["sources"]]

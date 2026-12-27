@@ -47,3 +47,6 @@ class Settings(BaseSettings):
         "docx",
     ]
     cors_origins: list[str] = []
+
+    # Background jobs that may run at the same time.
+    job_workers: int = Field(default=2, ge=1, le=16)

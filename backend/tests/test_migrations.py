@@ -87,3 +87,38 @@ def test_migrated_database_enforces_text_or_file(
                 {"content": content, "file_id": file_id, "file_version": file_version},
             )
     engine.dispose()
+
+
+def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'rollback.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0009")
+    engine = create_db_engine(url)
+
+    def contents():
+        """Every table's definition and rows, apart from Alembic's own."""
+        with engine.connect() as connection:
+            tables = connection.execute(
+                text("SELECT name, sql FROM sqlite_master WHERE name != 'alembic_version'")
+            ).all()
+            names = [name for name in inspect(engine).get_table_names()]
+            return set(tables), {
+                name: connection.execute(text(f'SELECT * FROM "{name}"')).all()
+                for name in names
+                if name != "alembic_version"
+            }
+
+    with Session(engine) as session:
+        session.add(Project(name="Existing"))
+        session.commit()
+    tables, rows = contents()
+
+    command.upgrade(config, "0010")
+    new_tables, new_rows = contents()
+    assert tables < new_tables  # only additions
+    assert new_rows == rows | {"jobs": [], "activity_events": []}
+
+    command.downgrade(config, "0009")
+    assert contents() == (tables, rows)
+    engine.dispose()

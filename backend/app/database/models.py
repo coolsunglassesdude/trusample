@@ -1,4 +1,4 @@
-"""Database models for projects, file ingestion and Project Brain."""
+"""Database models."""
 
 import enum
 import uuid
@@ -467,6 +467,70 @@ class IssueExplanation(Base):
     model: Mapped[str | None] = mapped_column(String(255))
     prompt_version: Mapped[int]
     requested_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ActivityType(str, enum.Enum):
+    PROJECT_CREATED = "project_created"
+    PROJECT_UPDATED = "project_updated"
+    EXPERIMENT_ADDED = "experiment_added"
+    DOCUMENT_UPLOADED = "document_uploaded"
+    DOCUMENT_DELETED = "document_deleted"
+    METHODOLOGY_VERIFIED = "methodology_verified"
+    DATASET_REGISTERED = "dataset_registered"
+    VALIDATION_COMPLETED = "validation_completed"
+    VALIDATION_FAILED = "validation_failed"
+    EXPLANATIONS_REQUESTED = "explanations_requested"
+    REPORT_GENERATED = "report_generated"
+
+
+class ActivityEvent(Base):
+    """Something that happened in a project. Events are never changed."""
+
+    __tablename__ = "activity_events"
+    __table_args__ = (
+        Index("ix_activity_events_project_id", "project_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    type: Mapped[ActivityType] = mapped_column(_string_enum(ActivityType))
+    # What it happened to, such as a filename. A copy, because that may be deleted.
+    subject: Mapped[str] = mapped_column(Text)
+    user_id: Mapped[str] = mapped_column(String(255))
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class JobStatus(str, enum.Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class Job(Base):
+    """Work done outside a request. See ``app/jobs``."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_status", "status", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(64))
+    # Which records to work on. IDs only, never research content.
+    payload: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[JobStatus] = mapped_column(
+        _string_enum(JobStatus), default=JobStatus.QUEUED
+    )
+    # How often it was started. Above 1 only if a server stopped during the work.
+    attempts: Mapped[int] = mapped_column(default=0)
+    # The worker renews this while it works. Once past, the server must have stopped.
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
