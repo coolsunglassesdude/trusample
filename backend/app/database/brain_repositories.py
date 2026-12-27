@@ -5,7 +5,7 @@ changes to several rows succeed or fail together.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, defer
@@ -117,6 +117,13 @@ class MethodologyRepository:
         if requirement and requirement.methodology_version_id == version_id:
             return requirement
         return None
+
+    def requirements_by_id(
+        self, ids: Collection[uuid.UUID]
+    ) -> Sequence[MethodologyRequirement]:
+        return self._session.scalars(
+            select(MethodologyRequirement).where(MethodologyRequirement.id.in_(ids))
+        ).all()
 
     def list_requirements(
         self, *version_ids: uuid.UUID

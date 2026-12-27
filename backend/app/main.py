@@ -14,6 +14,7 @@ from app.api import (
     routes_files,
     routes_methodology,
     routes_research,
+    routes_validation,
 )
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.errors import handle_brain_error, handle_validation_error
@@ -57,4 +58,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_research.router)
     app.include_router(routes_brain.router)
     app.include_router(routes_datasets.router)
+    app.include_router(routes_validation.router)
     return app

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database.models import ColumnMapping, ColumnRole
 from app.dataset.inspection import ColumnProfile
-from app.dataset.mapping import MappingService
+from app.dataset.mapping import MappingService, MappingView
 from app.dataset.reading import FORMULA_WITHOUT_RESULT, Table, is_blank
 from app.dataset.service import DatasetService
 from app.dataset.values import Clue, Kind, classify, parse_date, parse_number
@@ -93,8 +93,14 @@ class PreparationService:
         self._datasets = DatasetService(session, storage, settings)
         self._mappings = MappingService(session)
 
-    def build(self, project_id: uuid.UUID, dataset_id: uuid.UUID) -> WorkingCopy:
-        mapping = self._mappings.get(project_id, dataset_id)
+    def build(
+        self,
+        project_id: uuid.UUID,
+        dataset_id: uuid.UUID,
+        mapping: MappingView | None = None,
+    ) -> WorkingCopy:
+        """Pass ``mapping`` to use one that was already read."""
+        mapping = mapping or self._mappings.get(project_id, dataset_id)
         columns = [
             (column.profile, None if column.needs_confirmation else column.mapping)
             for column in mapping.columns

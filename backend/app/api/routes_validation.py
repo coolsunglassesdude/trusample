@@ -1,0 +1,83 @@
+"""Validation run and issue endpoints."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+
+from app.api.dependencies import CurrentUserId, ProjectAccess, ValidationDep
+from app.api.validation_schemas import IssueList, IssueRecord, RunList, RunRecord
+from app.database.models import RunTrigger
+
+router = APIRouter(prefix="/api/projects/{project_id}", tags=["validation"])
+
+Limit = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0, le=1_000_000)]
+
+
+@router.post(
+    "/datasets/{dataset_id}/validation-runs", status_code=201, response_model=RunRecord
+)
+def start_run(
+    project_id: ProjectAccess,
+    dataset_id: uuid.UUID,
+    user_id: CurrentUserId,
+    validation: ValidationDep,
+):
+    """Check the dataset again. Earlier runs are kept."""
+    return RunRecord.from_view(
+        validation.run(
+            project_id, dataset_id, trigger=RunTrigger.MANUAL, user_id=user_id
+        )
+    )
+
+
+@router.get("/datasets/{dataset_id}/validation-runs", response_model=RunList)
+def list_runs(
+    project_id: ProjectAccess,
+    dataset_id: uuid.UUID,
+    validation: ValidationDep,
+    limit: Limit = 50,
+    offset: Offset = 0,
+):
+    """Every run of the dataset, newest first."""
+    views, total = validation.list_runs(
+        project_id, dataset_id, limit=limit, offset=offset
+    )
+    return RunList(runs=[RunRecord.from_view(view) for view in views], total=total)
+
+
+@router.get("/validation-runs/{run_id}", response_model=RunRecord)
+def get_run(project_id: ProjectAccess, run_id: uuid.UUID, validation: ValidationDep):
+    """The status and summary, including which checks could not run."""
+    return RunRecord.from_view(validation.get_run(project_id, run_id))
+
+
+@router.get("/validation-runs/{run_id}/issues", response_model=IssueList)
+def list_issues(
+    project_id: ProjectAccess,
+    run_id: uuid.UUID,
+    validation: ValidationDep,
+    limit: Limit = 50,
+    offset: Offset = 0,
+):
+    """The findings, most severe first, with up to 100 affected rows each."""
+    views, total = validation.list_issues(
+        project_id, run_id, limit=limit, offset=offset
+    )
+    return IssueList(
+        issues=[IssueRecord.from_view(view) for view in views], total=total
+    )
+
+
+@router.get("/validation-runs/{run_id}/issues/{issue_id}", response_model=IssueRecord)
+def get_issue(
+    project_id: ProjectAccess,
+    run_id: uuid.UUID,
+    issue_id: uuid.UUID,
+    validation: ValidationDep,
+):
+    """One finding with every affected row."""
+    return IssueRecord.from_view(
+        validation.get_issue(project_id, run_id, issue_id), all_rows=True
+    )

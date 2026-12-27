@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -106,6 +106,13 @@ class MethodologyService:
             )
             for version in versions
         }
+
+    def requirement_views(
+        self, ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, RequirementView]:
+        """Requirements by ID. The IDs must come from an authorised record."""
+        views = self._views(self._methodologies.requirements_by_id(ids))
+        return {view.requirement.id: view for view in views}
 
     def list_versions(
         self, project_id: uuid.UUID, experiment_id: uuid.UUID

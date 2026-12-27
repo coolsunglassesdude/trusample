@@ -153,6 +153,28 @@ is never saved, and validation should use it instead of reading files itself.
   `values`, None means blank unless `problems` has the same index.
 - Units are never converted.
 
+## How validation works
+
+A validation run checks one dataset and records what it found. Registering a dataset
+starts the first run; `POST .../datasets/{dataset_id}/validation-runs` starts another.
+Earlier runs are never changed.
+
+- Runs work on the in-memory working copy. The original is only read, and nothing is
+  corrected or converted.
+- `app/validation/general.py` checks missing data, duplicates, types and formats,
+  outliers and inconsistent labels, whatever the methodology says.
+- `app/validation/methodology.py` uses only `find_verified()` and confirmed columns. If
+  something it needs is missing or unclear, it reports `requirement_not_checked`
+  instead of a failure.
+- Severity: `error` breaks a clear rule, `warning` needs the researcher's review and
+  `information` is context. An outlier is always a warning, never an error.
+- Each issue stores its rule, detection method, evidence and every affected row, plus the
+  first 20 values. Issue lists show up to 100 rows; the single-issue endpoint shows all.
+- Each run records the methodology version, column mapping and rule set it used. Increase
+  `RULE_SET_VERSION` when a rule change can change findings.
+- `checks` lists what could not run and why. `completed` does not mean "no problems".
+- Runs happen during the request. One interrupted by a server crash stays `running`.
+
 ## Changing the database
 
 - After changing models: `python -m alembic revision --autogenerate -m "description"`.

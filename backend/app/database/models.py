@@ -350,3 +350,90 @@ class ColumnMapping(Base):
     confirmed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+
+
+class RunTrigger(str, enum.Enum):
+    AUTOMATIC = "automatic"  # started when the dataset was registered
+    MANUAL = "manual"
+
+
+class RunStatus(str, enum.Enum):
+    QUEUED = "queued"  # for a job queue; runs are synchronous for now
+    RUNNING = "running"
+    COMPLETED = "completed"  # every check that could run did; NOT "no problems"
+    FAILED = "failed"
+
+
+class ValidationRun(Base):
+    """One execution of the checks. Never changed once finished."""
+
+    __tablename__ = "validation_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    # A dataset is one exact file version, so this never drifts.
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id"), index=True)
+    trigger: Mapped[RunTrigger] = mapped_column(_string_enum(RunTrigger))
+    status: Mapped[RunStatus] = mapped_column(_string_enum(RunStatus))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(String(255))
+
+    # What the run was based on, so its report stays understandable.
+    rule_set_version: Mapped[int]
+    methodology_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("methodology_versions.id")
+    )
+    column_mapping: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    checks: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+
+    error_count: Mapped[int] = mapped_column(default=0)
+    warning_count: Mapped[int] = mapped_column(default=0)
+    information_count: Mapped[int] = mapped_column(default=0)
+
+    started_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Severity(str, enum.Enum):
+    ERROR = "error"  # breaks a clear rule
+    WARNING = "warning"  # needs the researcher's review
+    INFORMATION = "information"
+
+
+class SourceEngine(str, enum.Enum):
+    GENERAL = "general"
+    METHODOLOGY = "methodology"
+
+
+class ValidationIssue(Base):
+    """One finding of a run, with the evidence for it."""
+
+    __tablename__ = "validation_issues"
+    __table_args__ = (
+        UniqueConstraint("run_id", "position", name="uq_validation_issues_position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("validation_runs.id"))
+    position: Mapped[int]  # order in the report, most severe first
+    issue_type: Mapped[str] = mapped_column(String(64))
+    severity: Mapped[Severity] = mapped_column(_string_enum(Severity))
+    source_engine: Mapped[SourceEngine] = mapped_column(_string_enum(SourceEngine))
+    check_name: Mapped[str] = mapped_column(String(64))
+    description: Mapped[str] = mapped_column(Text)
+    detection_method: Mapped[str] = mapped_column(Text)
+    rule: Mapped[str] = mapped_column(Text)
+    # Both null when the finding concerns the whole table.
+    column_position: Mapped[int | None]
+    column_name: Mapped[str | None] = mapped_column(String(255))
+    row_count: Mapped[int]
+    rows: Mapped[list] = mapped_column(JSON)  # all of them, as in the original
+    examples: Mapped[list] = mapped_column(JSON)  # the first values, as written
+    evidence: Mapped[dict] = mapped_column(JSON)
+    # Requirements of an active or archived version can no longer change.
+    requirement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("methodology_requirements.id")
+    )

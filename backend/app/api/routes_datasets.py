@@ -21,7 +21,9 @@ from app.api.dependencies import (
     MappingDep,
     PreparationDep,
     ProjectAccess,
+    ValidationDep,
 )
+from app.database.models import RunTrigger
 
 router = APIRouter(prefix="/api/projects/{project_id}/datasets", tags=["datasets"])
 
@@ -40,12 +42,18 @@ def register_dataset(
     project_id: ProjectAccess,
     user_id: CurrentUserId,
     datasets: DatasetDep,
+    validation: ValidationDep,
     body: DatasetCreate,
 ):
-    """Register an uploaded CSV or Excel file and inspect its structure."""
-    return DatasetRecord.from_view(
-        datasets.register(project_id, **body.model_dump(), user_id=user_id)
+    """Register an uploaded CSV or Excel file and inspect its structure.
+
+    This also starts the dataset's first validation run.
+    """
+    view = datasets.register(project_id, **body.model_dump(), user_id=user_id)
+    validation.run(
+        project_id, view.dataset.id, trigger=RunTrigger.AUTOMATIC, user_id=user_id
     )
+    return DatasetRecord.from_view(view)
 
 
 @router.get("", response_model=DatasetList)

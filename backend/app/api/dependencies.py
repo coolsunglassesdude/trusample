@@ -17,6 +17,7 @@ from app.project_brain.experiments import ExperimentService
 from app.project_brain.methodology import MethodologyService
 from app.project_brain.overview import OverviewService
 from app.project_brain.research import ResearchService
+from app.validation.service import ValidationService
 
 
 def get_settings(request: Request) -> Settings:
@@ -112,6 +113,12 @@ def get_preparation_service(
     return PreparationService(session, request.app.state.storage, settings)
 
 
+def get_validation_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> ValidationService:
+    return ValidationService(session, request.app.state.storage, settings)
+
+
 ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
@@ -121,3 +128,4 @@ OverviewDep = Annotated[OverviewService, Depends(get_overview_service)]
 DatasetDep = Annotated[DatasetService, Depends(get_dataset_service)]
 MappingDep = Annotated[MappingService, Depends(get_mapping_service)]
 PreparationDep = Annotated[PreparationService, Depends(get_preparation_service)]
+ValidationDep = Annotated[ValidationService, Depends(get_validation_service)]
