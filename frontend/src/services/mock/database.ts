@@ -17,7 +17,6 @@ import type {
   ValidationType,
 } from "@/types";
 import { settleProcessing } from "./processing";
-import { createSampleDatabase } from "./sample-data";
 import type { FindingRecord } from "./sample-findings";
 
 /** SIMULATED BACKEND. Records live in this browser's storage and nowhere else. */
@@ -117,15 +116,19 @@ const RECORDS_VERSION = 7;
 export interface RecordStore {
   readDatabase: () => MockDatabase;
   writeDatabase: (next: MockDatabase) => MockDatabase;
-  /** Forgets every record. The next read starts again from the sample data. */
+  /** Forgets every record. The next read starts again from the initial records. */
   clearRecords: () => void;
 }
 
 /**
- * One set of records under its own key. `getStorage` runs on every use, because browser storage
- * does not exist while pages are built.
+ * One set of records under its own key, starting from `createInitial`. `getStorage` runs on every
+ * use, because browser storage does not exist while pages are built.
  */
-export function createRecordStore(getStorage: () => Storage, keyPrefix: string): RecordStore {
+export function createRecordStore(
+  getStorage: () => Storage,
+  keyPrefix: string,
+  createInitial: () => MockDatabase,
+): RecordStore {
   const storageKey = `${keyPrefix}${RECORDS_VERSION}`;
   let cache: MockDatabase | null = null;
 
@@ -142,11 +145,11 @@ export function createRecordStore(getStorage: () => Storage, keyPrefix: string):
         cache = JSON.parse(stored) as MockDatabase;
         return cache;
       } catch {
-        // Unreadable sample data is replaced below.
+        // Unreadable records are replaced below.
       }
     }
     clearRecords();
-    return writeDatabase(createSampleDatabase());
+    return writeDatabase(createInitial());
   }
 
   function writeDatabase(next: MockDatabase): MockDatabase {

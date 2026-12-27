@@ -2,6 +2,7 @@ import { createMockServices } from "../mock";
 import { createRecordStore } from "../mock/database";
 import { createFileStore, deleteFileRange } from "../mock/file-store";
 import { createNetwork } from "../mock/network";
+import { createSampleDatabase } from "../mock/sample-data";
 import type { MockStore } from "../mock/store";
 import {
   closeDemoSession,
@@ -18,12 +19,16 @@ const FILES = "trusample.demo.files";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const store: MockStore = {
-  ...createRecordStore(() => {
-    requireDemoSession();
-    return window.sessionStorage;
-  }, "trusample.demo.v"),
+  ...createRecordStore(
+    () => {
+      requireDemoSession();
+      return window.sessionStorage;
+    },
+    "trusample.demo.v",
+    createSampleDatabase,
+  ),
   ...createFileStore(FILES, () => `${requireDemoSession()}:`),
-  ...createNetwork(() => false),
+  ...createNetwork(),
 };
 
 export const demoServices = createMockServices(store);

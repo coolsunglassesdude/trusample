@@ -109,7 +109,7 @@ function describeReview({ status, verified, requirements }: DocumentDetails): st
   if (status === "processing") return "Requirements appear here once processing finishes.";
   if (status === "failed") return "Processing failed, so no requirements are available.";
   if (requirements.length === 0) {
-    return "No requirements were found in this document. Add the ones your data should be checked against.";
+    return "This document is stored, but its contents have not been analysed yet. Document analysis will be available once the backend is connected. Until then, add the requirements your data should be checked against.";
   }
   return "Check each requirement against the document. Only the ones you confirm become validation rules.";
 }

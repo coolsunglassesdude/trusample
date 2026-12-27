@@ -23,14 +23,16 @@ Open http://localhost:3000 for the landing page, or http://localhost:3000/dashbo
 the sample dataset "Grain Yield by Plot" v2. Its motion is in `landing.css`; the page is complete
 without scripts and with reduced motion.
 
-## Sample data
+## App and demo data
 
-The backend is not connected yet. All projects, files, findings, AI explanations and reports are invented sample data kept in
-your browser. Use **Sample data** in the top bar to restore the samples, clear everything to see the
-first-time experience, or make requests fail to check error states.
+The backend is not connected yet. The app starts empty and keeps what you add in your browser. To
+start over, clear the site data in the browser.
 
-Validation works on the sample datasets only. CSV files you upload can be inspected and mapped, but
-checking them needs the Python backend.
+`/demo` opens the same app with sample data: invented projects, files, findings, AI explanations and
+reports. It has storage of its own, which is removed when you exit.
+
+Validation works on the sample datasets in the demo only. CSV files you upload can be inspected and
+mapped, but checking them needs the Python backend.
 
 ## Accounts
 

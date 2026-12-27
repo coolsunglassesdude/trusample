@@ -8,9 +8,10 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 1. Write an adapter that implements `Services` from `src/services/contracts.ts`.
 2. Map every failure to a `ServiceError` code from `src/services/errors.ts`.
 3. Assign the adapter to `appServices` in `src/services/index.ts`. Screens need no changes.
-4. Delete `src/components/demo/sample-data-dialog.tsx` and remove `SampleDataButton` from
-   `src/components/layout/app-shell.tsx`. `mockControls`, `mockServices`, `previewStore` and
-   `failureSwitches` in `src/services/mock/` are then unused and can go too.
+4. Remove `mockServices` and `previewStore` from `src/services/mock/`, which are then unused.
+5. Once uploaded documents are analysed, reword the two messages that say they are not yet: in
+   `src/components/project-brain/requirement-review.tsx` and
+   `src/components/datasets/research-set-panel.tsx`.
 
 Keep the rest of `src/services/mock/`: Demo Mode runs on it. See "Demo Mode" below.
 
@@ -64,6 +65,8 @@ use `XMLHttpRequest` for the two upload calls.
 
 ### What the mock does and does not do
 
+- Outside Demo Mode it starts empty. Its records are in `localStorage` (`trusample.app.*`) and its
+  files in IndexedDB (`trusample.app.files`), for everyone who uses the same browser.
 - It reads uploaded CSV files up to 5 MB for the preview, column profiles and mapping suggestions.
   It does not read workbooks or documents.
 - It never checks data. Runs on the sample datasets replay findings written for those tables in
@@ -112,7 +115,8 @@ Still to build with the backend:
 ## Demo Mode
 
 "Try Interactive Demo" on the landing page opens `/demo`, which starts a demo and shows the normal
-app screens in it. The demo stays simulated after a backend is connected.
+app screens in it. The demo stays simulated after a backend is connected. It is the only place with
+sample data.
 
 - `src/services/index.ts` chooses between `appServices` and the demo's services on every call.
   `auth` always comes from `appServices`, so a demo never signs anyone in.

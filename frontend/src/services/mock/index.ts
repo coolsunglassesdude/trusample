@@ -2,7 +2,6 @@ import { type ExperimentInput, PROJECT_STATUSES, type ProjectInput } from "@/typ
 import type { Services } from "../contracts";
 import { ServiceError } from "../errors";
 import { mockAuth } from "./auth";
-import { createEmptyDatabase } from "./database";
 import { createDatasets } from "./datasets";
 import { createDocuments } from "./documents";
 import { createExplanations } from "./explanations";
@@ -18,8 +17,7 @@ import {
 } from "./queries";
 import { createId, requireName, withActivity } from "./records";
 import { createReports } from "./reports";
-import { createSampleDatabase } from "./sample-data";
-import { failureSwitches, type MockStore, previewStore } from "./store";
+import { type MockStore, previewStore } from "./store";
 import { createValidation } from "./validation";
 
 /** SIMULATED BACKEND. Implements `Services` in the browser until FastAPI is connected. */
@@ -163,18 +161,3 @@ export function createMockServices(store: MockStore): Services {
 }
 
 export const mockServices = createMockServices(previewStore);
-
-/** Used only by the "Sample data" dialog. Remove both when a real adapter is connected. */
-export const mockControls = {
-  async restoreSampleData() {
-    await previewStore.clearFiles();
-    previewStore.writeDatabase(createSampleDatabase());
-  },
-  async clearAllData() {
-    await previewStore.clearFiles();
-    previewStore.writeDatabase(createEmptyDatabase());
-  },
-  failRequests: failureSwitches.requests,
-  failExplanations: failureSwitches.explanations,
-  failReports: failureSwitches.reports,
-};

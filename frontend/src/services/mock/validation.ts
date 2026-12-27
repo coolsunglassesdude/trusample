@@ -45,7 +45,7 @@ async function prepare(store: MockStore, selection: DatasetSelection): Promise<P
   else if (copy?.error) general = copy.error;
   else if (!sample) {
     general =
-      "Files you upload can be inspected but not validated yet, because the Python validation engine is not connected. Choose a sample dataset to try a run.";
+      "Files you upload can be inspected but not validated yet, because the Python validation engine is not connected. Only the sample datasets in the demo can be run.";
   }
 
   let methodology = general;

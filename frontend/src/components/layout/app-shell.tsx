@@ -3,7 +3,6 @@
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { DemoControls } from "@/components/demo/demo-controls";
-import { SampleDataButton } from "@/components/demo/sample-data-dialog";
 import { Walkthrough } from "@/components/demo/walkthrough";
 import { IconButton } from "@/components/shared/button";
 import { SidePanel } from "@/components/shared/dialog";
@@ -75,7 +74,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               </IconButton>
               <Breadcrumbs />
               {demo === true && <DemoControls />}
-              {demo === false && <SampleDataButton />}
             </div>
             <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               <div className="mx-auto max-w-7xl">{children}</div>

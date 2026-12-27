@@ -1,14 +1,14 @@
 import type { ProgressListener } from "../contracts";
 import { ServiceError } from "../errors";
 
-/** SIMULATED BACKEND. Adds latency and, when asked to, failures. */
+/** SIMULATED BACKEND. Adds latency. */
 
 const LATENCY_MS = 350;
 const TRANSFER_STEPS = 10;
 const TRANSFER_STEP_MS = 110;
 
 /** Explanation failures affect every other explanation, to show partial results and retry. */
-export type FailureKind = "requests" | "explanations" | "reports";
+type FailureKind = "requests" | "explanations" | "reports";
 
 export interface Network {
   simulateRequest: <T>(work: () => T) => Promise<T>;
@@ -17,7 +17,8 @@ export interface Network {
   shouldFail: (kind: FailureKind) => boolean;
 }
 
-export function createNetwork(shouldFail: Network["shouldFail"]): Network {
+/** Nothing fails unless a test passes `shouldFail`. The application and the demo never do. */
+export function createNetwork(shouldFail: Network["shouldFail"] = () => false): Network {
   return {
     shouldFail,
 
