@@ -7,9 +7,12 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 
 1. Write an adapter that implements `Services` from `src/services/contracts.ts`.
 2. Map every failure to a `ServiceError` code from `src/services/errors.ts`.
-3. Assign the adapter in `src/services/index.ts`. Screens need no changes.
-4. Delete `src/services/mock/` and `src/components/demo/`, and remove `SampleDataButton` from
-   `src/components/layout/app-shell.tsx`.
+3. Assign the adapter to `appServices` in `src/services/index.ts`. Screens need no changes.
+4. Delete `src/components/demo/sample-data-dialog.tsx` and remove `SampleDataButton` from
+   `src/components/layout/app-shell.tsx`. `mockControls`, `mockServices`, `previewStore` and
+   `failureSwitches` in `src/services/mock/` are then unused and can go too.
+
+Keep the rest of `src/services/mock/`: Demo Mode runs on it. See "Demo Mode" below.
 
 Every call for a document, dataset, run, explanation or report includes the project id. An id that
 belongs to another project must fail with `not_found`.
@@ -105,6 +108,23 @@ Still to build with the backend:
 - Sessions, sign-out, protecting the app screens, and a link to `/sign-in` when a request fails
   with `unauthenticated`.
 - The final password rule. The frontend asks for at least 8 characters for now.
+
+## Demo Mode
+
+"Try Interactive Demo" on the landing page opens `/demo`, which starts a demo and shows the normal
+app screens in it. The demo stays simulated after a backend is connected.
+
+- `src/services/index.ts` chooses between `appServices` and the demo's services on every call.
+  `auth` always comes from `appServices`, so a demo never signs anyone in.
+- The demo belongs to one browser tab. Its records are in `sessionStorage` (`trusample.demo.*`), and
+  files added in it are in an IndexedDB database of its own, `trusample.demo.files`.
+- The demo's services hold no reference to the application's services or storage. Work that is still
+  running when the demo ends is refused.
+- `/demo/exit` ends the demo and deletes its data. Opening an account screen ends it too.
+
+When the app screens are protected, let a tab in Demo Mode through without a session. The server
+cannot see the mode, because it is kept in the tab, so that check belongs in the browser. The
+backend must still require a session for every request; the demo sends none.
 
 ## Landing page
 

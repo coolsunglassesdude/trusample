@@ -2,10 +2,12 @@
 
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { DemoControls } from "@/components/demo/demo-controls";
 import { SampleDataButton } from "@/components/demo/sample-data-dialog";
 import { IconButton } from "@/components/shared/button";
 import { SidePanel } from "@/components/shared/dialog";
 import { ToastProvider } from "@/components/shared/toast";
+import { useDemoMode } from "@/hooks/use-demo-mode";
 import { useStoredFlag } from "@/hooks/use-stored-flag";
 import { cn } from "@/utils/cn";
 import { Breadcrumbs } from "./breadcrumbs";
@@ -15,6 +17,7 @@ import { Sidebar } from "./sidebar";
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useStoredFlag("trusample.sidebarCollapsed");
   const [menuOpen, setMenuOpen] = useState(false);
+  const demo = useDemoMode();
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
   return (
@@ -70,7 +73,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <CollapseIcon aria-hidden className="size-[18px]" />
               </IconButton>
               <Breadcrumbs />
-              <SampleDataButton />
+              {demo === true && <DemoControls />}
+              {demo === false && <SampleDataButton />}
             </div>
             <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               <div className="mx-auto max-w-7xl">{children}</div>

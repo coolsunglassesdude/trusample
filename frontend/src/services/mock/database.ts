@@ -20,7 +20,7 @@ import { settleProcessing } from "./processing";
 import { createSampleDatabase } from "./sample-data";
 import type { FindingRecord } from "./sample-findings";
 
-/** SIMULATED BACKEND. Records live in this browser's localStorage and nowhere else. */
+/** SIMULATED BACKEND. Records live in this browser's storage and nowhere else. */
 
 export interface RunRecord {
   id: string;
@@ -111,38 +111,59 @@ export interface MockDatabase {
   activity: Omit<ActivityEvent, "projectName">[];
 }
 
-/** Bump the suffix whenever the record shapes or sample data change. */
-const KEY_PREFIX = "trusample.mock.v";
-const STORAGE_KEY = `${KEY_PREFIX}7`;
+/** Bump this whenever the record shapes or sample data change. */
+const RECORDS_VERSION = 7;
 
-let cache: MockDatabase | null = null;
-
-export function readDatabase(): MockDatabase {
-  const stored = cache ?? loadDatabase();
-  const settled = settleProcessing(stored);
-  return settled === stored ? stored : writeDatabase(settled);
+export interface RecordStore {
+  readDatabase: () => MockDatabase;
+  writeDatabase: (next: MockDatabase) => MockDatabase;
+  /** Forgets every record. The next read starts again from the sample data. */
+  clearRecords: () => void;
 }
 
-function loadDatabase(): MockDatabase {
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored) {
-    try {
-      cache = JSON.parse(stored) as MockDatabase;
-      return cache;
-    } catch {
-      // Unreadable sample data is replaced below.
+/**
+ * One set of records under its own key. `getStorage` runs on every use, because browser storage
+ * does not exist while pages are built.
+ */
+export function createRecordStore(getStorage: () => Storage, keyPrefix: string): RecordStore {
+  const storageKey = `${keyPrefix}${RECORDS_VERSION}`;
+  let cache: MockDatabase | null = null;
+
+  function readDatabase(): MockDatabase {
+    const stored = cache ?? loadDatabase();
+    const settled = settleProcessing(stored);
+    return settled === stored ? stored : writeDatabase(settled);
+  }
+
+  function loadDatabase(): MockDatabase {
+    const stored = getStorage().getItem(storageKey);
+    if (stored) {
+      try {
+        cache = JSON.parse(stored) as MockDatabase;
+        return cache;
+      } catch {
+        // Unreadable sample data is replaced below.
+      }
     }
+    clearRecords();
+    return writeDatabase(createSampleDatabase());
   }
-  for (const key of Object.keys(window.localStorage)) {
-    if (key.startsWith(KEY_PREFIX)) window.localStorage.removeItem(key);
-  }
-  return writeDatabase(createSampleDatabase());
-}
 
-export function writeDatabase(next: MockDatabase): MockDatabase {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  cache = next;
-  return next;
+  function writeDatabase(next: MockDatabase): MockDatabase {
+    getStorage().setItem(storageKey, JSON.stringify(next));
+    cache = next;
+    return next;
+  }
+
+  function clearRecords(): void {
+    const storage = getStorage();
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith(keyPrefix)) storage.removeItem(key);
+    }
+    cache = null;
+  }
+
+  return { readDatabase, writeDatabase, clearRecords };
 }
 
 export function createEmptyDatabase(): MockDatabase {

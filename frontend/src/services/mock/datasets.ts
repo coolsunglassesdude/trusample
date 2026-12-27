@@ -2,9 +2,7 @@ import type { Dataset, DatasetFormat } from "@/types";
 import { fileExtension } from "@/utils/files";
 import type { DatasetSelection, DatasetService, DatasetTarget } from "../contracts";
 import { ServiceError } from "../errors";
-import { type MappingRecord, type MockDatabase, readDatabase, writeDatabase } from "./database";
-import { getOriginalFile, putFile } from "./file-store";
-import { simulateRequest, simulateTransfer } from "./network";
+import type { MappingRecord, MockDatabase } from "./database";
 import {
   buildOverview,
   loadWorkingCopy,
@@ -17,6 +15,7 @@ import { requireProject, selectDatasetVersions } from "./queries";
 import { createId, requireName, requireUpload, withActivity } from "./records";
 import { retrievePassages } from "./sample-passages";
 import { createSampleTable } from "./sample-tables";
+import type { MockStore } from "./store";
 import { toCsv } from "./table";
 
 /** SIMULATED BACKEND. Dataset registration, versions and preparation. */
@@ -44,15 +43,19 @@ function resolveDataset(db: MockDatabase, projectId: string, target: DatasetTarg
   };
 }
 
-async function readCopy(selection: VersionSelection): Promise<WorkingCopy | null> {
-  const record = await simulateRequest(() => requireVersion(readDatabase(), selection));
-  return record.status === "processed" ? loadWorkingCopy(record) : null;
+async function readCopy(
+  store: MockStore,
+  selection: VersionSelection,
+): Promise<WorkingCopy | null> {
+  const record = await store.simulateRequest(() => requireVersion(store.readDatabase(), selection));
+  return record.status === "processed" ? loadWorkingCopy(store, record) : null;
 }
 
 type MappingChoice = Pick<MappingRecord, "column" | "variable">;
 
 /** Saves decisions with a log entry each. The dataset itself is not touched. */
 function saveMappings(
+  store: MockStore,
   db: MockDatabase,
   { datasetId, version }: DatasetSelection,
   methodologyId: string,
@@ -67,7 +70,7 @@ function saveMappings(
       item.methodologyId !== methodologyId ||
       !changed.has(item.column),
   );
-  return writeDatabase({
+  return store.writeDatabase({
     ...db,
     mappings: [
       ...kept,
@@ -89,22 +92,22 @@ function saveMappings(
   });
 }
 
-export const mockDatasets: DatasetService = {
+export const createDatasets = (store: MockStore): DatasetService => ({
   list: (projectId) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       requireProject(db, projectId);
       return selectDatasetVersions(db, projectId);
     }),
 
   async register({ projectId, target, file }, onProgress) {
     requireUpload(file, "dataset");
-    await simulateTransfer(onProgress);
+    await store.simulateTransfer(onProgress);
     // Store the file before reading records, so nothing changes between read and write.
     const fileKey = createId("file");
-    await putFile(fileKey, file);
+    await store.putFile(fileKey, file);
 
-    const db = readDatabase();
+    const db = store.readDatabase();
     requireProject(db, projectId);
     const dataset = resolveDataset(db, projectId, target);
     const versions = db.datasetVersions.filter((item) => item.datasetId === dataset.id);
@@ -129,31 +132,31 @@ export const mockDatasets: DatasetService = {
         },
       ],
     };
-    writeDatabase(
+    store.writeDatabase(
       withActivity(next, "dataset_registered", projectId, `${dataset.name} v${version}`, now),
     );
     return { datasetId: dataset.id, name: dataset.name, version };
   },
 
   async downloadOriginal(projectId, datasetId, version) {
-    const record = await simulateRequest(() =>
-      requireVersion(readDatabase(), { projectId, datasetId, version }),
+    const record = await store.simulateRequest(() =>
+      requireVersion(store.readDatabase(), { projectId, datasetId, version }),
     );
     const sample = createSampleTable(datasetId, version);
     if (sample && record.format === "csv") {
       const content = new Blob([toCsv(sample)], { type: "text/csv" });
       return { filename: `sample-${record.filename}`, content };
     }
-    return getOriginalFile(record.fileKey ?? "", record.filename);
+    return store.getOriginalFile(record.fileKey ?? "", record.filename);
   },
 
   async getOverview(selection) {
-    const copy = await readCopy(selection);
-    return buildOverview(readDatabase(), selection, copy);
+    const copy = await readCopy(store, selection);
+    return buildOverview(store.readDatabase(), selection, copy);
   },
 
   async listRows(projectId, datasetId, version, { page, pageSize }) {
-    const copy = await readCopy({ projectId, datasetId, version });
+    const copy = await readCopy(store, { projectId, datasetId, version });
     if (!copy?.table) {
       throw new ServiceError("invalid", copy?.error ?? "This dataset is still being processed.");
     }
@@ -163,8 +166,8 @@ export const mockDatasets: DatasetService = {
   },
 
   async setMapping(selection, column, variable) {
-    const copy = await readCopy(selection);
-    const db = readDatabase();
+    const copy = await readCopy(store, selection);
+    const db = store.readDatabase();
     const { methodology, mappings, variables } = buildOverview(db, selection, copy);
     if (!methodology || !mappings.some((item) => item.column === column)) {
       throw new ServiceError("invalid", "This column cannot be mapped.");
@@ -179,19 +182,21 @@ export const mockDatasets: DatasetService = {
     if (other) {
       throw new ServiceError("invalid", `${variable} is already mapped to ${other.column}.`);
     }
-    const next = saveMappings(db, selection, methodology.documentId, [{ column, variable }]);
+    const choices = [{ column, variable }];
+    const next = saveMappings(store, db, selection, methodology.documentId, choices);
     return buildOverview(next, selection, copy);
   },
 
   async confirmSuggestedMappings(selection) {
-    const copy = await readCopy(selection);
-    const db = readDatabase();
+    const copy = await readCopy(store, selection);
+    const db = store.readDatabase();
     const { methodology, mappings } = buildOverview(db, selection, copy);
     const suggested = mappings.filter((item) => item.status === "suggested");
     if (!methodology || suggested.length === 0) {
       throw new ServiceError("invalid", "There are no suggested mappings to confirm.");
     }
     const next = saveMappings(
+      store,
       db,
       selection,
       methodology.documentId,
@@ -201,8 +206,8 @@ export const mockDatasets: DatasetService = {
   },
 
   async prepareResearchSet(selection) {
-    const copy = await readCopy(selection);
-    const db = readDatabase();
+    const copy = await readCopy(store, selection);
+    const db = store.readDatabase();
     const { projectId, dataset } = buildOverview(db, selection, copy);
     const { datasetId, version } = selection;
     const now = new Date().toISOString();
@@ -212,7 +217,7 @@ export const mockDatasets: DatasetService = {
       dataset.experimentId,
       copy?.table?.columns ?? [],
     );
-    const next = writeDatabase({
+    const next = store.writeDatabase({
       ...db,
       researchSets: [
         ...db.researchSets.filter(
@@ -234,4 +239,4 @@ export const mockDatasets: DatasetService = {
     });
     return buildOverview(next, selection, copy);
   },
-};
+});

@@ -22,6 +22,9 @@ export const routes = {
   signUp: "/sign-up",
   forgotPassword: "/forgot-password",
   verifyEmail: "/verify-email",
+  /** Starts or continues Demo Mode, then opens the dashboard. */
+  demo: "/demo",
+  demoExit: "/demo/exit",
   project: (projectId: string) => `/projects/${projectId}`,
   projectActivity: (projectId: string) => `/activity?project=${encodeURIComponent(projectId)}`,
 };

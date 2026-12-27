@@ -47,7 +47,7 @@ src/
   components/   shared/ holds the design system; other folders follow the product areas
   hooks/        Data loading, form submission, URL filters, stored preferences
   navigation/   Route builders and sidebar items
-  services/     Contracts, errors and the simulated backend in mock/
+  services/     Contracts, errors, the simulated backend in mock/ and Demo Mode in demo/
   types/        Domain types
   utils/        Formatting, labels, class names
 ```

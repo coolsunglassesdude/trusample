@@ -12,9 +12,9 @@ import type { DatasetSelection } from "../contracts";
 import { ServiceError } from "../errors";
 import { listVariables, proposeMappings } from "./column-names";
 import type { DatasetVersionRecord, MockDatabase } from "./database";
-import { readStoredFile } from "./file-store";
 import { selectDatasetVersions, toMethodologyRef } from "./queries";
 import { createSampleTable, versionKey } from "./sample-tables";
+import type { MockStore } from "./store";
 import { inspectTable, parseCsv, type Table } from "./table";
 
 /** SIMULATED BACKEND. Inspection, column mapping and readiness of one dataset version. */
@@ -43,7 +43,10 @@ export function requireVersion(
   return record;
 }
 
-async function readTable(record: DatasetVersionRecord): Promise<Table | string> {
+async function readTable(
+  store: MockStore,
+  record: DatasetVersionRecord,
+): Promise<Table | string> {
   const sample = createSampleTable(record.datasetId, record.version);
   if (sample) return sample;
   if (record.format !== "csv") {
@@ -52,7 +55,7 @@ async function readTable(record: DatasetVersionRecord): Promise<Table | string> 
   if (record.sizeBytes > MAX_READ_MB * 1024 * 1024) {
     return `Files over ${MAX_READ_MB} MB cannot be read until the backend is connected.`;
   }
-  const file = await readStoredFile(record.fileKey ?? "");
+  const file = await store.readStoredFile(record.fileKey ?? "");
   if (!file) return "The original file is no longer stored in this browser.";
   return (
     parseCsv(await file.text()) ??
@@ -61,11 +64,14 @@ async function readTable(record: DatasetVersionRecord): Promise<Table | string> 
 }
 
 /** Works on a copy held in memory. The stored original is only ever read. */
-export async function loadWorkingCopy(record: DatasetVersionRecord): Promise<WorkingCopy> {
+export async function loadWorkingCopy(
+  store: MockStore,
+  record: DatasetVersionRecord,
+): Promise<WorkingCopy> {
   const key = `${versionKey(record.datasetId, record.version)}:${record.fileKey ?? "sample"}`;
   const cached = workingCopies.get(key);
   if (cached) return cached;
-  const result = await readTable(record);
+  const result = await readTable(store, record);
   const copy: WorkingCopy =
     typeof result === "string"
       ? { error: result }

@@ -1,14 +1,6 @@
 import type { DocumentService } from "../contracts";
 import { ServiceError } from "../errors";
-import {
-  type DocumentRecord,
-  type MockDatabase,
-  type RequirementRecord,
-  readDatabase,
-  writeDatabase,
-} from "./database";
-import { deleteFile, getOriginalFile, putFile } from "./file-store";
-import { simulateRequest, simulateTransfer } from "./network";
+import type { DocumentRecord, MockDatabase, RequirementRecord } from "./database";
 import { processingDeadline } from "./processing";
 import {
   requireDocument,
@@ -17,6 +9,7 @@ import {
   selectDocuments,
 } from "./queries";
 import { createId, requireUpload, withActivity } from "./records";
+import type { MockStore } from "./store";
 
 /** SIMULATED BACKEND. Project Brain documents and methodology review. */
 
@@ -37,24 +30,24 @@ function requireOpenReview(
   return document;
 }
 
-export const mockDocuments: DocumentService = {
+export const createDocuments = (store: MockStore): DocumentService => ({
   list: (projectId) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       requireProject(db, projectId);
       return selectDocuments(db, projectId);
     }),
 
   get: (projectId, documentId) =>
-    simulateRequest(() => selectDocumentDetails(readDatabase(), projectId, documentId)),
+    store.simulateRequest(() => selectDocumentDetails(store.readDatabase(), projectId, documentId)),
 
   async upload({ projectId, category, experimentId, file }, onProgress) {
     requireUpload(file, category);
-    await simulateTransfer(onProgress);
+    await store.simulateTransfer(onProgress);
     const id = createId("doc");
-    await putFile(id, file);
+    await store.putFile(id, file);
 
-    const db = readDatabase();
+    const db = store.readDatabase();
     requireProject(db, projectId);
     const earlier = db.documents.filter(
       (item) =>
@@ -79,18 +72,18 @@ export const mockDocuments: DocumentService = {
       processingUntil: processingDeadline(),
     };
     const next = { ...db, documents: [...db.documents, document] };
-    writeDatabase(withActivity(next, "document_uploaded", projectId, file.name, now));
+    store.writeDatabase(withActivity(next, "document_uploaded", projectId, file.name, now));
     return document;
   },
 
   reprocess: (projectId, documentId) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       const document = requireDocument(db, projectId, documentId);
       if (document.verified) {
         throw new ServiceError("invalid", "A verified methodology version cannot be reprocessed.");
       }
-      const next = writeDatabase(
+      const next = store.writeDatabase(
         replaceDocument(db, {
           ...document,
           status: "processing",
@@ -102,8 +95,8 @@ export const mockDocuments: DocumentService = {
     }),
 
   async remove(projectId, documentId) {
-    await simulateRequest(() => {
-      const db = readDatabase();
+    await store.simulateRequest(() => {
+      const db = store.readDatabase();
       const document = requireDocument(db, projectId, documentId);
       if (db.runs.some((run) => run.methodologyId === documentId)) {
         throw new ServiceError("invalid", "Validation runs refer to this document.");
@@ -114,21 +107,23 @@ export const mockDocuments: DocumentService = {
         requirements: db.requirements.filter((item) => item.documentId !== documentId),
       };
       const now = new Date().toISOString();
-      writeDatabase(withActivity(next, "document_deleted", projectId, document.filename, now));
+      store.writeDatabase(
+        withActivity(next, "document_deleted", projectId, document.filename, now),
+      );
     });
-    await deleteFile(documentId);
+    await store.deleteFile(documentId);
   },
 
   async downloadOriginal(projectId, documentId) {
-    const document = await simulateRequest(() =>
-      requireDocument(readDatabase(), projectId, documentId),
+    const document = await store.simulateRequest(() =>
+      requireDocument(store.readDatabase(), projectId, documentId),
     );
-    return getOriginalFile(document.id, document.filename);
+    return store.getOriginalFile(document.id, document.filename);
   },
 
   addRequirement: (projectId, documentId, input) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       requireOpenReview(db, projectId, documentId);
       const statement = input.statement.trim();
       if (!statement) throw new ServiceError("invalid", "Describe the requirement.");
@@ -141,15 +136,15 @@ export const mockDocuments: DocumentService = {
         // Written by the researcher, so it needs no second confirmation.
         decision: "confirmed",
       };
-      const next = writeDatabase({ ...db, requirements: [...db.requirements, requirement] });
+      const next = store.writeDatabase({ ...db, requirements: [...db.requirements, requirement] });
       return selectDocumentDetails(next, projectId, documentId);
     }),
 
   decideRequirement: (projectId, documentId, requirementId, decision) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       requireOpenReview(db, projectId, documentId);
-      const next = writeDatabase({
+      const next = store.writeDatabase({
         ...db,
         requirements: db.requirements.map((item) =>
           item.id === requirementId && item.documentId === documentId
@@ -161,8 +156,8 @@ export const mockDocuments: DocumentService = {
     }),
 
   verify: (projectId, documentId) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       const document = requireOpenReview(db, projectId, documentId);
       const requirements = db.requirements.filter((item) => item.documentId === documentId);
       if (requirements.some((item) => item.decision === "pending")) {
@@ -173,7 +168,7 @@ export const mockDocuments: DocumentService = {
       }
       const next = replaceDocument(db, { ...document, status: "processed", verified: true });
       const now = new Date().toISOString();
-      const saved = writeDatabase(
+      const saved = store.writeDatabase(
         withActivity(
           next,
           "methodology_verified",
@@ -184,4 +179,4 @@ export const mockDocuments: DocumentService = {
       );
       return selectDocumentDetails(saved, projectId, documentId);
     }),
-};
+});

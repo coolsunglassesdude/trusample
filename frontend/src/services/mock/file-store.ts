@@ -2,12 +2,19 @@ import { ServiceError } from "../errors";
 
 /** SIMULATED BACKEND. Keeps the untouched bytes of uploaded files in IndexedDB. */
 
-const DATABASE = "trusample.mock.files";
 const STORE = "files";
 
-function openStore(): Promise<IDBDatabase> {
+export interface FileStore {
+  putFile: (key: string, file: Blob) => Promise<void>;
+  deleteFile: (key: string) => Promise<void>;
+  clearFiles: () => Promise<void>;
+  readStoredFile: (key: string) => Promise<Blob | undefined>;
+  getOriginalFile: (key: string, filename: string) => Promise<{ filename: string; content: Blob }>;
+}
+
+function openStore(database: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = window.indexedDB.open(DATABASE, 1);
+    const request = window.indexedDB.open(database, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -15,11 +22,12 @@ function openStore(): Promise<IDBDatabase> {
 }
 
 async function run<T>(
+  name: string,
   mode: IDBTransactionMode,
   action: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   try {
-    const database = await openStore();
+    const database = await openStore(name);
     try {
       return await new Promise<T>((resolve, reject) => {
         const transaction = database.transaction(STORE, mode);
@@ -36,29 +44,44 @@ async function run<T>(
   }
 }
 
-export async function putFile(key: string, file: Blob): Promise<void> {
-  await run("readwrite", (store) => store.put(file, key));
+/** Deletes files whose stored key falls in a range. */
+export function deleteFileRange(database: string, range: IDBKeyRange): Promise<undefined> {
+  return run(database, "readwrite", (store) => store.delete(range));
 }
 
-export async function deleteFile(key: string): Promise<void> {
-  await run("readwrite", (store) => store.delete(key));
-}
-
-export async function clearFiles(): Promise<void> {
-  await run("readwrite", (store) => store.clear());
-}
-
-export function readStoredFile(key: string): Promise<Blob | undefined> {
-  return run<Blob | undefined>("readonly", (store) => store.get(key));
-}
-
-/** Sample records never had a file, so they download as a note that says so. */
-export async function getOriginalFile(key: string, filename: string) {
-  const file = await readStoredFile(key);
-  if (file) return { filename, content: file };
-  const note = `"${filename}" is part of TruSample's invented sample data. There is no original file.\n`;
+/** `getScope` starts every key, so stores that share a database cannot reach each other's files. */
+export function createFileStore(database: string, getScope: () => string = () => ""): FileStore {
+  const readStoredFile = async (key: string) => {
+    const scoped = getScope() + key;
+    return run<Blob | undefined>(database, "readonly", (store) => store.get(scoped));
+  };
   return {
-    filename: `${filename}.sample-note.txt`,
-    content: new Blob([note], { type: "text/plain" }),
+    readStoredFile,
+
+    async putFile(key, file) {
+      const scoped = getScope() + key;
+      await run(database, "readwrite", (store) => store.put(file, scoped));
+    },
+
+    async deleteFile(key) {
+      const scoped = getScope() + key;
+      await run(database, "readwrite", (store) => store.delete(scoped));
+    },
+
+    async clearFiles() {
+      const scope = getScope();
+      await deleteFileRange(database, IDBKeyRange.bound(scope, `${scope}\uffff`));
+    },
+
+    /** Sample records never had a file, so they download as a note that says so. */
+    async getOriginalFile(key, filename) {
+      const file = await readStoredFile(key);
+      if (file) return { filename, content: file };
+      const note = `"${filename}" is part of TruSample's invented sample data. There is no original file.\n`;
+      return {
+        filename: `${filename}.sample-note.txt`,
+        content: new Blob([note], { type: "text/plain" }),
+      };
+    },
   };
 }

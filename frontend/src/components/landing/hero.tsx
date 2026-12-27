@@ -22,12 +22,15 @@ export function Hero() {
             understand data quality issues.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <ButtonLink href={routes.signUp} variant="primary" size="lg" className="group">
-              Get Started
+            <ButtonLink href={routes.demo} variant="primary" size="lg" className="group">
+              Try Interactive Demo
               <ArrowRight
                 aria-hidden
                 className="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
               />
+            </ButtonLink>
+            <ButtonLink href={routes.signUp} size="lg">
+              Get Started
             </ButtonLink>
             <ButtonLink href="#features" size="lg">
               Explore Features

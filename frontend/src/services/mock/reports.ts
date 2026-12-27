@@ -1,11 +1,11 @@
 import { includesExplanations, type ReportDetails, type ReportSummary } from "@/types";
 import type { ReportService } from "../contracts";
 import { ServiceError } from "../errors";
-import { type MockDatabase, readDatabase, type ReportRecord, writeDatabase } from "./database";
+import type { MockDatabase, ReportRecord } from "./database";
 import { selectExplanations } from "./explanations";
-import { failReports, simulateRequest } from "./network";
 import { requireProject } from "./queries";
 import { renderReport, writeReport } from "./report-content";
+import type { MockStore } from "./store";
 
 /**
  * SIMULATED BACKEND. Reports are written when requested and become available a moment later; see
@@ -45,10 +45,10 @@ function requireReport(db: MockDatabase, projectId: string, reportId: string): R
   return report;
 }
 
-export const mockReports: ReportService = {
+export const createReports = (store: MockStore): ReportService => ({
   list: (projectId) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       requireProject(db, projectId);
       return db.reports
         .filter((item) => item.projectId === projectId)
@@ -57,11 +57,13 @@ export const mockReports: ReportService = {
     }),
 
   get: (projectId, reportId) =>
-    simulateRequest(() => toDetails(requireReport(readDatabase(), projectId, reportId))),
+    store.simulateRequest(() =>
+      toDetails(requireReport(store.readDatabase(), projectId, reportId)),
+    ),
 
   generate: (projectId, runId, type) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       const { run, explanations } = selectExplanations(db, projectId, runId);
       if (run.status !== "completed") {
         throw new ServiceError("invalid", "Reports are available once a run completes.");
@@ -88,15 +90,15 @@ export const mockReports: ReportService = {
         completedAt: null,
         failureReason: null,
         dueAt: Date.now() + REPORT_MS,
-        fails: failReports.get(),
+        fails: store.shouldFail("reports"),
       };
-      writeDatabase({ ...db, reports: [...db.reports, report] });
+      store.writeDatabase({ ...db, reports: [...db.reports, report] });
       return toSummary(report);
     }),
 
   download: (projectId, reportId) =>
-    simulateRequest(() => {
-      const report = requireReport(readDatabase(), projectId, reportId);
+    store.simulateRequest(() => {
+      const report = requireReport(store.readDatabase(), projectId, reportId);
       if (report.status !== "ready") {
         throw new ServiceError("invalid", "This report is not ready to download.");
       }
@@ -105,4 +107,4 @@ export const mockReports: ReportService = {
         content: renderReport(report),
       };
     }),
-};
+});

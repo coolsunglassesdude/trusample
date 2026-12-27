@@ -2,11 +2,11 @@ import type { FindingExplanations, ResearchPassage, RunExplanations } from "@/ty
 import type { ExplanationService } from "../contracts";
 import { ServiceError } from "../errors";
 import { toWords } from "./column-names";
-import { type ExplanationRecord, type MockDatabase, readDatabase, writeDatabase } from "./database";
+import type { ExplanationRecord, MockDatabase } from "./database";
 import { requireFinding, selectResults } from "./findings";
-import { failExplanations, simulateRequest } from "./network";
 import { createId, withActivity } from "./records";
 import { SAMPLE_AUTHOR, writeSampleExplanation } from "./sample-explanations";
+import type { MockStore } from "./store";
 
 /**
  * SIMULATED BACKEND. Stands in for Claude with prewritten text. Explanations are saved with a
@@ -52,13 +52,13 @@ function relatedPassages(passages: ResearchPassage[], column: string | null): Re
   });
 }
 
-export const mockExplanations: ExplanationService = {
+export const createExplanations = (store: MockStore): ExplanationService => ({
   get: (projectId, runId) =>
-    simulateRequest(() => selectExplanations(readDatabase(), projectId, runId)),
+    store.simulateRequest(() => selectExplanations(store.readDatabase(), projectId, runId)),
 
   generate: (projectId, runId, findingIds) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       const current = selectExplanations(db, projectId, runId);
       const requested = current.explanations.filter((item) => findingIds.includes(item.findingId));
       if (requested.length === 0) {
@@ -73,7 +73,7 @@ export const mockExplanations: ExplanationService = {
         (item) => item.datasetId === dataset.datasetId && item.version === dataset.version,
       );
       const now = Date.now();
-      const failing = failExplanations.get();
+      const failing = store.shouldFail("explanations");
       const explanations: ExplanationRecord[] = [];
       const failures: MockDatabase["explanationFailures"] = [];
       requested.forEach(({ findingId, versions }, index) => {
@@ -110,7 +110,7 @@ export const mockExplanations: ExplanationService = {
           ...failures,
         ],
       };
-      const saved = writeDatabase(
+      const saved = store.writeDatabase(
         withActivity(
           next,
           "explanations_requested",
@@ -123,8 +123,8 @@ export const mockExplanations: ExplanationService = {
     }),
 
   giveFeedback: (projectId, explanationId, { rating, note }) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       const runIds = new Set(
         db.runs.filter((run) => run.projectId === projectId).map((run) => run.id),
       );
@@ -136,7 +136,7 @@ export const mockExplanations: ExplanationService = {
       const explanations = db.explanations.map((item) =>
         item.id === explanationId ? { ...item, feedback } : item,
       );
-      const next = writeDatabase({ ...db, explanations });
+      const next = store.writeDatabase({ ...db, explanations });
       return selectExplanations(next, projectId, target.runId);
     }),
-};
+});

@@ -24,7 +24,7 @@ const resets: Record<Reset, { title: string; description: string; confirm: strin
   },
 };
 
-/** Tells viewers the data is simulated. Remove with the mock adapter once FastAPI is connected. */
+/** Test controls of the preview. Remove once FastAPI is connected. Demo Mode never shows them. */
 export function SampleDataButton() {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<Reset | null>(null);

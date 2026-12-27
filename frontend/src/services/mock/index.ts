@@ -2,12 +2,10 @@ import { type ExperimentInput, PROJECT_STATUSES, type ProjectInput } from "@/typ
 import type { Services } from "../contracts";
 import { ServiceError } from "../errors";
 import { mockAuth } from "./auth";
-import { createEmptyDatabase, readDatabase, writeDatabase } from "./database";
-import { mockDatasets } from "./datasets";
-import { mockDocuments } from "./documents";
-import { mockExplanations } from "./explanations";
-import { clearFiles } from "./file-store";
-import { failExplanations, failReports, failRequests, simulateRequest } from "./network";
+import { createEmptyDatabase } from "./database";
+import { createDatasets } from "./datasets";
+import { createDocuments } from "./documents";
+import { createExplanations } from "./explanations";
 import {
   requireProject,
   selectActivity,
@@ -19,9 +17,10 @@ import {
   selectUploads,
 } from "./queries";
 import { createId, requireName, withActivity } from "./records";
-import { mockReports } from "./reports";
+import { createReports } from "./reports";
 import { createSampleDatabase } from "./sample-data";
-import { mockValidation } from "./validation";
+import { failureSwitches, type MockStore, previewStore } from "./store";
+import { createValidation } from "./validation";
 
 /** SIMULATED BACKEND. Implements `Services` in the browser until FastAPI is connected. */
 
@@ -32,13 +31,13 @@ function cleanProject(input: ProjectInput): ProjectInput {
   return { ...input, name: requireName(input.name), description: input.description.trim() };
 }
 
-export const mockServices: Services = {
-  auth: mockAuth,
+type WorkspaceServices = Pick<Services, "dashboard" | "projects" | "activity">;
 
+const createWorkspace = (store: MockStore): WorkspaceServices => ({
   dashboard: {
     getOverview: () =>
-      simulateRequest(() => {
-        const db = readDatabase();
+      store.simulateRequest(() => {
+        const db = store.readDatabase();
         const statistics = selectStatistics(db);
         return {
           statistics: {
@@ -55,13 +54,14 @@ export const mockServices: Services = {
   },
 
   projects: {
-    list: () => simulateRequest(() => selectProjectSummaries(readDatabase())),
+    list: () => store.simulateRequest(() => selectProjectSummaries(store.readDatabase())),
 
-    get: (projectId) => simulateRequest(() => requireProject(readDatabase(), projectId)),
+    get: (projectId) =>
+      store.simulateRequest(() => requireProject(store.readDatabase(), projectId)),
 
     getOverview: (projectId) =>
-      simulateRequest(() => {
-        const db = readDatabase();
+      store.simulateRequest(() => {
+        const db = store.readDatabase();
         requireProject(db, projectId);
         return {
           statistics: selectStatistics(db, projectId),
@@ -74,8 +74,8 @@ export const mockServices: Services = {
       }),
 
     create: (input) =>
-      simulateRequest(() => {
-        const db = readDatabase();
+      store.simulateRequest(() => {
+        const db = store.readDatabase();
         const now = new Date().toISOString();
         const project = {
           ...cleanProject(input),
@@ -84,13 +84,13 @@ export const mockServices: Services = {
           updatedAt: now,
         };
         const next = { ...db, projects: [...db.projects, project] };
-        writeDatabase(withActivity(next, "project_created", project.id, project.name, now));
+        store.writeDatabase(withActivity(next, "project_created", project.id, project.name, now));
         return project;
       }),
 
     update: (projectId, input) =>
-      simulateRequest(() => {
-        const db = readDatabase();
+      store.simulateRequest(() => {
+        const db = store.readDatabase();
         const now = new Date().toISOString();
         const project = {
           ...requireProject(db, projectId),
@@ -98,22 +98,22 @@ export const mockServices: Services = {
           updatedAt: now,
         };
         const projects = db.projects.map((item) => (item.id === projectId ? project : item));
-        writeDatabase(
+        store.writeDatabase(
           withActivity({ ...db, projects }, "project_updated", projectId, project.name, now),
         );
         return project;
       }),
 
     listExperiments: (projectId) =>
-      simulateRequest(() => {
-        const db = readDatabase();
+      store.simulateRequest(() => {
+        const db = store.readDatabase();
         requireProject(db, projectId);
         return db.experiments.filter((experiment) => experiment.projectId === projectId);
       }),
 
     addExperiment: (projectId, input: ExperimentInput) =>
-      simulateRequest(() => {
-        const db = readDatabase();
+      store.simulateRequest(() => {
+        const db = store.readDatabase();
         requireProject(db, projectId);
         const now = new Date().toISOString();
         const experiment = {
@@ -130,40 +130,51 @@ export const mockServices: Services = {
             item.id === projectId ? { ...item, updatedAt: now } : item,
           ),
         };
-        writeDatabase(withActivity(next, "experiment_added", projectId, experiment.name, now));
+        store.writeDatabase(
+          withActivity(next, "experiment_added", projectId, experiment.name, now),
+        );
         return experiment;
       }),
   },
 
-  documents: mockDocuments,
-  datasets: mockDatasets,
-  validation: mockValidation,
-  explanations: mockExplanations,
-  reports: mockReports,
-
   activity: {
     list: ({ projectId, type, page, pageSize }) =>
-      simulateRequest(() => {
-        const events = selectActivity(readDatabase(), projectId).filter(
+      store.simulateRequest(() => {
+        const events = selectActivity(store.readDatabase(), projectId).filter(
           (event) => !type || event.type === type,
         );
         const start = (page - 1) * pageSize;
         return { items: events.slice(start, start + pageSize), total: events.length };
       }),
   },
-};
+});
+
+/** The simulated services on one store. They reach no other records or files. */
+export function createMockServices(store: MockStore): Services {
+  return {
+    auth: mockAuth,
+    ...createWorkspace(store),
+    documents: createDocuments(store),
+    datasets: createDatasets(store),
+    validation: createValidation(store),
+    explanations: createExplanations(store),
+    reports: createReports(store),
+  };
+}
+
+export const mockServices = createMockServices(previewStore);
 
 /** Used only by the "Sample data" dialog. Remove both when a real adapter is connected. */
 export const mockControls = {
   async restoreSampleData() {
-    await clearFiles();
-    writeDatabase(createSampleDatabase());
+    await previewStore.clearFiles();
+    previewStore.writeDatabase(createSampleDatabase());
   },
   async clearAllData() {
-    await clearFiles();
-    writeDatabase(createEmptyDatabase());
+    await previewStore.clearFiles();
+    previewStore.writeDatabase(createEmptyDatabase());
   },
-  failRequests,
-  failExplanations,
-  failReports,
+  failRequests: failureSwitches.requests,
+  failExplanations: failureSwitches.explanations,
+  failReports: failureSwitches.reports,
 };

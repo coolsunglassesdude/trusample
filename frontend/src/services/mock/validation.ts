@@ -2,13 +2,13 @@ import { REQUIREMENT_KINDS, typeIncludes, type ValidationSetup } from "@/types";
 import { pluralize } from "@/utils/format";
 import type { DatasetSelection, ValidationService } from "../contracts";
 import { ServiceError } from "../errors";
-import { type MockDatabase, readDatabase, type RunRecord, writeDatabase } from "./database";
+import type { MockDatabase, RunRecord } from "./database";
 import { requireFinding, selectResults } from "./findings";
-import { simulateRequest } from "./network";
 import { countUndecided, loadWorkingCopy, requireVersion, selectMethodology } from "./preparation";
 import { isGeneralCheck } from "./progress";
 import { requireProject, selectDatasetVersions, selectRunDetails, selectRuns } from "./queries";
 import { type FindingRecord, getSampleResult, unmappedVariable } from "./sample-findings";
+import type { MockStore } from "./store";
 
 /**
  * SIMULATED BACKEND. Stands in for the Python validation engine. It checks nothing: it replays
@@ -21,12 +21,12 @@ interface Prepared {
   variables: string[];
 }
 
-async function prepare(selection: DatasetSelection): Promise<Prepared> {
+async function prepare(store: MockStore, selection: DatasetSelection): Promise<Prepared> {
   const { projectId, datasetId, version } = selection;
-  const record = requireVersion(readDatabase(), selection);
-  const copy = record.status === "processed" ? await loadWorkingCopy(record) : null;
+  const record = requireVersion(store.readDatabase(), selection);
+  const copy = record.status === "processed" ? await loadWorkingCopy(store, record) : null;
   // Read again, because loading the copy gave other actions time to write.
-  const db = readDatabase();
+  const db = store.readDatabase();
   const summary = selectDatasetVersions(db, projectId).find(
     (item) => item.datasetId === datasetId && item.version === version,
   );
@@ -100,15 +100,15 @@ function replayFindings(
   return [...written, ...absent].filter((finding) => checks.includes(finding.check));
 }
 
-export const mockValidation: ValidationService = {
+export const createValidation = (store: MockStore): ValidationService => ({
   async getSetup(selection) {
-    await simulateRequest(() => undefined);
-    return (await prepare(selection)).setup;
+    await store.simulateRequest(() => undefined);
+    return (await prepare(store, selection)).setup;
   },
 
   async start({ type, checks, ...selection }) {
-    await simulateRequest(() => undefined);
-    const prepared = await prepare(selection);
+    await store.simulateRequest(() => undefined);
+    const prepared = await prepare(store, selection);
     const { setup } = prepared;
     for (const engine of ["general", "methodology"] as const) {
       const reason = setup.blocked[engine];
@@ -122,7 +122,7 @@ export const mockValidation: ValidationService = {
     );
     if (enabled.length === 0) throw new ServiceError("invalid", "Turn on at least one check.");
 
-    const db = readDatabase();
+    const db = store.readDatabase();
     const { datasetId, version } = selection;
     const dataset = db.datasets.find((item) => item.id === datasetId);
     if (!dataset) throw new ServiceError("not_found", "This dataset does not exist.");
@@ -153,31 +153,31 @@ export const mockValidation: ValidationService = {
       failureReason: null,
       findings: replayFindings(prepared, enabled),
     };
-    const next = writeDatabase({ ...db, runs: [...db.runs, run] });
+    const next = store.writeDatabase({ ...db, runs: [...db.runs, run] });
     return selectRunDetails(next, run.projectId, run.id);
   },
 
   getRun: (projectId, runId) =>
-    simulateRequest(() => selectRunDetails(readDatabase(), projectId, runId)),
+    store.simulateRequest(() => selectRunDetails(store.readDatabase(), projectId, runId)),
 
   listRuns: (projectId) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       requireProject(db, projectId);
       return selectRuns(db, projectId);
     }),
 
   getResults: (projectId, runId) =>
-    simulateRequest(() => selectResults(readDatabase(), projectId, runId)),
+    store.simulateRequest(() => selectResults(store.readDatabase(), projectId, runId)),
 
   async getAffectedRows(projectId, id) {
-    const { record, rows } = await simulateRequest(() => {
-      const db = readDatabase();
+    const { record, rows } = await store.simulateRequest(() => {
+      const db = store.readDatabase();
       const { run, finding } = requireFinding(db, projectId, id);
       const { datasetId, datasetVersion: version } = run;
       return { record: requireVersion(db, { projectId, datasetId, version }), rows: finding.rows };
     });
-    const copy = await loadWorkingCopy(record);
+    const copy = await loadWorkingCopy(store, record);
     if (!copy.table) throw new ServiceError("unavailable", copy.error);
     const { table } = copy;
     return {
@@ -187,11 +187,11 @@ export const mockValidation: ValidationService = {
   },
 
   setReviewStatus: (projectId, id, status) =>
-    simulateRequest(() => {
-      const db = readDatabase();
+    store.simulateRequest(() => {
+      const db = store.readDatabase();
       const { run } = requireFinding(db, projectId, id);
       const others = db.reviews.filter((item) => item.findingId !== id);
-      const next = writeDatabase({ ...db, reviews: [...others, { findingId: id, status }] });
+      const next = store.writeDatabase({ ...db, reviews: [...others, { findingId: id, status }] });
       return selectResults(next, projectId, run.id);
     }),
-};
+});
