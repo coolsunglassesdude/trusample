@@ -296,47 +296,28 @@ def test_only_the_latest_completed_run_counts(api, monkeypatch):
     assert overview["experiments"][0]["latestRunStatus"] == "failed"
 
 
-def test_methodology_and_brain(api):
+def test_runs_show_the_methodology_version_they_used(api):
+    """Runs do not refer to documents yet. See test_v1_documents for the documents."""
     project = api.project()
     experiment = api.experiment(project)
     base = f"experiments/{experiment['id']}/methodology/versions"
     draft = api.older("POST", project, base)
-    overview = api.overview(project)
-    [summary] = overview["experiments"]
-    assert summary["methodology"] == {
-        "documentId": draft["id"], "filename": "Methodology", "version": 1,
-        "verified": False,
-    }  # fmt: skip
-    assert overview["brain"]["status"] == "needs_review"
-
     plan = api.file(project, "plan.txt", b"Methods\nHeight was measured.\n", "text/plain")
     requirement = {
         "kind": "variable", "value": {"name": "Height"}, "source_file_id": plan,
     }  # fmt: skip
     api.older("POST", project, f"{base}/1/requirements", json=requirement)
     api.older("POST", project, f"{base}/1/activate", 200)
-    paper = api.file(project, "paper.txt", b"Background\nPlants grow.\n", "text/plain")
-    for item in ({"file_id": paper}, {"content": "A note is not a document."}):
-        body = {"kind": "background", "title": "T", **item}
-        api.older("POST", project, "research", json=body)
     dataset = api.dataset(project, experiment)
 
     overview = api.overview(project)
-    methodology = {
+    assert overview["recentRuns"][0]["methodology"] == {
         "documentId": draft["id"], "filename": "plan.txt", "version": 1, "verified": True,
     }  # fmt: skip
-    assert overview["experiments"][0]["methodology"] == methodology
-    assert overview["recentRuns"][0]["methodology"] == methodology
     assert overview["recentRuns"][0]["dataset"]["datasetId"] == dataset["id"]
-    assert overview["brain"] == {
-        "status": "ready", "totalDocuments": 2, "methodologyDocuments": 1,
-        "contextDocuments": 1,
-    }  # fmt: skip
-
-    broken = api.file(project, "scan.pdf", b"%PDF-1.4 broken", "application/pdf")
-    body = {"kind": "document", "title": "Scan", "file_id": broken}
-    api.older("POST", project, "research", json=body)
-    assert api.overview(project)["brain"]["status"] == "needs_review"
+    # Only what the Project Brain lists counts as a document.
+    assert overview["experiments"][0]["methodology"] is None
+    assert overview["brain"]["status"] == "empty"
 
 
 def test_dashboard(api):

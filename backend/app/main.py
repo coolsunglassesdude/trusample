@@ -31,6 +31,7 @@ from app.api.errors import (
 from app.api.v1.errors import UnexpectedErrorMiddleware
 from app.config import Settings
 from app.database.connection import create_db_engine
+from app.documents.service import register_document_jobs
 from app.explanation.client import ClaudeClient
 from app.ingestion.storage import LocalOriginalStorage
 from app.jobs.queue import JobQueue
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.storage = LocalOriginalStorage(settings.storage_dir)
     app.state.claude = ClaudeClient(settings)
     app.state.jobs = JobQueue()
+    register_document_jobs(app.state.jobs, app.state.storage, settings)
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)

@@ -228,10 +228,33 @@ first endpoints, under `/api/projects`, keep working as before.
 | `projects.getOverview` | `GET /projects/{id}/overview` |
 | `projects.listExperiments`, `addExperiment` | `GET`, `POST /projects/{id}/experiments` |
 | `activity.list` | `GET /activity?projectId=&type=&page=&pageSize=` |
+| `documents.list`, `upload` | `GET`, `POST /projects/{id}/documents` |
+| `documents.get`, `remove` | `GET`, `DELETE /projects/{id}/documents/{documentId}` |
+| `documents.reprocess` | `POST …/documents/{documentId}/reprocess` |
+| `documents.downloadOriginal` | `GET …/documents/{documentId}/original` |
+| `documents.addRequirement` | `POST …/documents/{documentId}/requirements` |
+| `documents.decideRequirement` | `PUT …/documents/{documentId}/requirements/{requirementId}` |
+| `documents.verify` | `POST …/documents/{documentId}/verify` |
 
 `app/workspace` works out every count from the stored records when it is asked for. Until
-documents and named datasets exist, a methodology version and a research file count as
-documents, and a dataset is named after its first file.
+named datasets exist, a dataset is named after its first file.
+
+### Documents and requirements
+
+An upload is a form with `file`, `category` and, unless it is about the whole project,
+`experimentId`. It is stored at once and read by a background job (`app/documents`).
+
+- A file with the same name, category and experiment is a new version. Case is ignored.
+- Requirements are sentences. `suggestions.py` finds some with the fixed rules above, and
+  the researcher confirms, rejects or adds them. Nothing is sent to Claude.
+- `statements.py` works out what a sentence asks for and saves it as `interpretation`. A
+  sentence that could mean several things gets none. Report that it was not checked: it
+  must never count as met.
+- Reading a document again only replaces suggestions that nobody has decided on.
+- A verified version never changes. To correct it, upload a new version.
+- Deleting a document also deletes its original, unless other records use the file.
+- These documents are separate from the methodology versions and research items of the
+  first endpoints. Validation runs still use those.
 
 ## How background jobs work
 

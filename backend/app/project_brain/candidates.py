@@ -14,6 +14,17 @@ from itertools import groupby
 from app.database.models import DocumentPassage, RequirementKind
 from app.project_brain.errors import InvalidError
 from app.project_brain.requirements import check_value
+from app.project_brain.wording import (
+    DECIMAL,
+    FREQUENCY,
+    LONG_TIME,
+    MEASURE_UNIT,
+    NUMBER,
+    compile_pattern,
+    to_interval,
+    to_number,
+    to_time_unit,
+)
 
 MAX_QUOTE_CHARACTERS = 1000
 _MAX_SECTION_CHARACTERS = 255
@@ -139,75 +150,6 @@ def _page_at(passages: Sequence[DocumentPassage], position: int) -> int | None:
     return passages[-1].page
 
 
-# Numbers, times and units
-
-
-_WORD_NUMBERS = {
-    word: number
-    for number, word in enumerate(
-        "one two three four five six seven eight nine ten eleven twelve thirteen "
-        "fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(),
-        start=1,
-    )
-}
-_TENS = {
-    word: number * 10
-    for number, word in enumerate(
-        "twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2
-    )
-}
-_UNITS_1_TO_9 = "one|two|three|four|five|six|seven|eight|nine"
-_NUMBER = (
-    r"(?:\d{1,3}(?:,\d{3})+(?![\d.])|\d{1,9}(?:\.\d{1,6})?"
-    rf"|(?:{'|'.join(_TENS)})[-\s](?:{_UNITS_1_TO_9})\b"
-    rf"|(?:{'|'.join([*_TENS, *sorted(_WORD_NUMBERS, key=len, reverse=True)])})\b"
-    r"|(?:one |a )hundred\b)"
-)
-_DECIMAL = r"[-−–]?\d{1,9}(?:\.\d{1,6})?"
-_TIME_UNITS = {
-    "second": r"seconds?|secs?",
-    "minute": r"minutes?|mins?",
-    "hour": r"hours?|hrs?|h",
-    "day": r"days?",
-    "week": r"weeks?|wks?",
-    "month": r"months?",
-    "year": r"years?|yrs?",
-}
-_TIME = "|".join(_TIME_UNITS.values())
-_LONG_TIME = "|".join(_TIME_UNITS[u] for u in ("day", "week", "month", "year"))
-_MEASURE_UNIT = (
-    r"(?:°\s?[CF]|[µμmkcn]?[gmL](?:[²³]|\^[23])?(?:/[A-Za-z]{1,3}[²³]?)?|[µμmnk]?M|"
-    r"[µμmk]?l|k?Pa|mmHg|bpm|ppm|ppb|lux|%|"
-    r"(?:milli|centi|kilo)?met(?:re|er)s?|(?:milli|kilo)?grams?|(?:milli)?lit(?:re|er)s?|"
-    r"percent|degrees Celsius)(?![\w/])"
-)
-
-
-def _number(text: str) -> int | float:
-    text = text.lower().replace("−", "-").replace("–", "-")
-    if text.endswith("hundred"):
-        return 100
-    if text[0].isalpha():
-        parts = re.split(r"[-\s]", text)
-        return sum(_TENS.get(p) or _WORD_NUMBERS[p] for p in parts)
-    number = Decimal(text.replace(",", ""))
-    return int(number) if number == number.to_integral_value() else float(number)
-
-
-def _time_unit(text: str) -> str:
-    return next(
-        unit
-        for unit, pattern in _TIME_UNITS.items()
-        if re.fullmatch(pattern, text, re.IGNORECASE)
-    )
-
-
-def _compile(pattern: str) -> re.Pattern:
-    # A space in a pattern also matches a line break, and " ?" is an optional one.
-    pattern = pattern.replace(" ?", r"\s*").replace(" ", r"\s+")
-    return re.compile(pattern, re.IGNORECASE)
-
-
 Found = tuple[RequirementKind, dict, int]
 
 
@@ -227,23 +169,23 @@ _SUBJECT_NOUNS = (
     r"rats|rabbits|plants|seedlings|samples|specimens|individuals|respondents|"
     r"interviewees|plots|people|women|men"
 )
-_STATED_SIZE = _compile(
-    rf"\bsample size(?: of| is| was| will be|:| =)+ (?P<n>{_NUMBER})"
+_STATED_SIZE = compile_pattern(
+    rf"\bsample size(?: of| is| was| will be|:| =)+ (?P<n>{NUMBER})"
 )
-_CAPITAL_N = re.compile(rf"\bN\s*=\s*(?P<n>{_NUMBER})")
-_GROUP_N = _compile(
+_CAPITAL_N = re.compile(rf"\bN\s*=\s*(?P<n>{NUMBER})")
+_GROUP_N = compile_pattern(
     r"\b(?P<group>[a-z][\w-]*(?: [\w-]+)?) (?:groups?|plants|animals|patients) ?"
-    rf"\(n ?= ?(?P<n>{_NUMBER})\)"
+    rf"\(n ?= ?(?P<n>{NUMBER})\)"
 )
-_COUNTED = _compile(
-    rf"(?<![\w.,-])(?P<n>{_NUMBER}) (?:[a-z][\w-]* ){{0,4}}?(?:{_SUBJECT_NOUNS})\b"
+_COUNTED = compile_pattern(
+    rf"(?<![\w.,-])(?P<n>{NUMBER}) (?:[a-z][\w-]* ){{0,4}}?(?:{_SUBJECT_NOUNS})\b"
 )
-_SAMPLE_CUE = _compile(
+_SAMPLE_CUE = compile_pattern(
     r"\b(?:recruited|enrolled|included|selected|participated|took part|consist(?:s|ed) of|"
     r"compris(?:es|ed)|divided|randomi[sz]ed|randomly|grown|planted|used|collected from|"
     r"a total of|participants (?:were|will be))\b"
 )
-_NOT_THE_SAMPLE = _compile(
+_NOT_THE_SAMPLE = compile_pattern(
     r"\b(?:per|each|every|excluded|withdrew|dropped out|died|lost|of whom|remaining|"
     r"(?:assigned|allocated) to the [\w-]+ group)\b"
 )
@@ -252,14 +194,14 @@ _NOT_THE_SAMPLE = _compile(
 def _sample_sizes(sentence: str) -> Iterator[Found]:
     for match in _GROUP_N.finditer(sentence):
         group = _clean_name(match["group"])
-        value = {"count": _number(match["n"]), "group": group}
+        value = {"count": to_number(match["n"]), "group": group}
         yield RequirementKind.SAMPLE_SIZE, value, match.start()
     stated = _STATED_SIZE.search(sentence) or _CAPITAL_N.search(sentence)
     if not stated and _SAMPLE_CUE.search(sentence):
         stated = _COUNTED.search(sentence)
     # "15 plants per group" is not the size of the whole experiment.
     if stated and not _NOT_THE_SAMPLE.search(_clause(sentence, stated)):
-        value = {"count": _number(stated["n"])}
+        value = {"count": to_number(stated["n"])}
         yield RequirementKind.SAMPLE_SIZE, value, stated.start()
 
 
@@ -273,11 +215,11 @@ def _clause(sentence: str, match: re.Match) -> str:
 # Groups
 
 
-_USUAL_GROUP = _compile(
+_USUAL_GROUP = compile_pattern(
     r"\b(?P<name>(?:negative |positive )?control|placebo|treatment|treated|untreated|"
     r"experimental|intervention) (?:groups?|condition)\b"
 )
-_GROUP_LIST = _compile(
+_GROUP_LIST = compile_pattern(
     r"\b(?:groups|treatments|conditions) ?(?::|\(|were|are|will be|, namely) ?"
     r"(?P<names>[^.;:()]{3,200})"
 )
@@ -302,34 +244,20 @@ def _groups(sentence: str) -> Iterator[Found]:
 _BE = r"(?:was|were|is|are|will be|must be|should be)"
 _VARIABLE_VERB = r"(?:measured|recorded|monitored|quantified|determined|assessed)"
 _ANY_MEASURING = rf"(?:{_VARIABLE_VERB}|sampled|collected|taken|observed|weighed)"
-_PASSIVE = _compile(
+_PASSIVE = compile_pattern(
     rf"(?P<names>[^;:]{{2,200}}?) {_BE} (?:[a-z]+ly )?(?P<verb>{_ANY_MEASURING})\b"
 )
-_ACTIVE = _compile(
+_ACTIVE = compile_pattern(
     rf"\bwe (?:will )?(?P<verb>measure|record|monitor|{_VARIABLE_VERB}) "
     r"(?P<names>[^.;:]{2,200}?)"
     r"(?= (?:every|once|hourly|daily|weekly|monthly|using|with|at|for|in|on|from|by)\b"
     r"|[.;]|\s*$)"
 )
-_MEASURED_IN = _compile(rf"\bmeasured in (?P<unit>{_MEASURE_UNIT})")
-_NAME_WITH_UNIT = re.compile(rf"(?P<name>.+?)\s*\((?P<unit>{_MEASURE_UNIT})\)")
-_FREQUENCY = _compile(
-    rf"\bevery (?:(?P<n>{_NUMBER}) |(?P<other>other |second ))?(?P<unit>{_TIME})\b"
-    r"|\bonce (?:a|per|every) (?P<once>hour|day|week|month|year)\b"
-    r"|(?<!twice\s)(?<!times\s)\b(?P<adverb>hourly|daily|weekly|monthly|yearly|annually)\b"
-)
-_TOLERANCE = _compile(rf"(?:±|\+/-) ?(?P<n>{_NUMBER}) ?(?P<unit>{_TIME})\b")
-_ADVERBS = {
-    "hourly": "hour",
-    "daily": "day",
-    "weekly": "week",
-    "monthly": "month",
-    "yearly": "year",
-    "annually": "year",
-}
+_MEASURED_IN = compile_pattern(rf"\bmeasured in (?P<unit>{MEASURE_UNIT})")
+_NAME_WITH_UNIT = re.compile(rf"(?P<name>.+?)\s*\((?P<unit>{MEASURE_UNIT})\)")
 # Another action between the measurement and the frequency: "measured and watered daily".
-_OTHER_ACTION = _compile(r"\b(?:and|then|but|while)\b.*\b[a-z]+(?:ed|en)\b")
-_GENERIC_NAME = _compile(
+_OTHER_ACTION = compile_pattern(r"\b(?:and|then|but|while)\b.*\b[a-z]+(?:ed|en)\b")
+GENERIC_NAME = compile_pattern(
     rf"(?:.* )?(?:measurements?|data|values?|readings?|observations?|variables?|they|it|"
     rf"these|this|that|which|who|we|{_SUBJECT_NOUNS})(?: .*)?"
 )
@@ -349,29 +277,15 @@ def _variables_and_intervals(sentence: str) -> Iterator[Found]:
                 unit = measured_in["unit"]
             yield RequirementKind.VARIABLE, {"name": name, "unit": unit}, position
 
-    for frequency in _FREQUENCY.finditer(sentence, measuring.end("verb")):
+    for frequency in FREQUENCY.finditer(sentence, measuring.end("verb")):
         if _OTHER_ACTION.search(sentence, measuring.end("verb"), frequency.start()):
             return
-        interval = _interval(sentence, frequency)
+        interval = to_interval(sentence, frequency)
         # Without a clear name, the interval is proposed for every variable.
         for name in [name for name, _ in names] or [None]:
             value = {"variable": name, **interval}
             yield RequirementKind.MEASUREMENT_INTERVAL, value, frequency.start()
         return
-
-
-def _interval(sentence: str, match: re.Match) -> dict:
-    if match["adverb"]:
-        interval = {"every": 1, "unit": _ADVERBS[match["adverb"].lower()]}
-    elif match["once"]:
-        interval = {"every": 1, "unit": match["once"].lower()}
-    else:
-        every = 2 if match["other"] else _number(match["n"]) if match["n"] else 1
-        interval = {"every": every, "unit": _time_unit(match["unit"])}
-    tolerance = _TOLERANCE.search(sentence, match.end())
-    if tolerance and _time_unit(tolerance["unit"]) == interval["unit"]:
-        interval["tolerance"] = _number(tolerance["n"])
-    return interval
 
 
 def _variable_names(text: str) -> list[tuple[str, str | None]]:
@@ -380,7 +294,7 @@ def _variable_names(text: str) -> list[tuple[str, str | None]]:
     for part in _split_list(text):
         with_unit = _NAME_WITH_UNIT.fullmatch(part)
         name = _clean_name(with_unit["name"] if with_unit else part)
-        if not name or _GENERIC_NAME.fullmatch(name):
+        if not name or GENERIC_NAME.fullmatch(name):
             return []
         names.append((name, with_unit["unit"] if with_unit else None))
     return names
@@ -409,28 +323,28 @@ _STUDY = (
     r"(?:study|experiment|trial|intervention|treatment period|follow-up|"
     r"observation period)"
 )
-_LONG = rf"(?P<n>{_NUMBER})[-\s](?P<unit>{_LONG_TIME})\b"
+_LONG = rf"(?P<n>{NUMBER})[-\s](?P<unit>{LONG_TIME})\b"
 _DURATIONS = (
-    _compile(
+    compile_pattern(
         rf"\b{_STUDY}(?: period| duration)? (?:(?:was|is|will be) )?(?:[a-z]+ )?"
         rf"(?:lasts?|lasted|last|ran|run|runs|continued?|for|of|over)(?: for)?"
         rf"(?: a period of| a total of)? {_LONG}"
     ),
-    _compile(
+    compile_pattern(
         rf"\b(?:study |experiment(?:al)? |trial )?duration ?(?::|is|was|will be|of) ?{_LONG}"
     ),
-    _compile(
+    compile_pattern(
         r"\b(?:grown|followed(?: up)?|monitored|observed|cultivated) (?:for|over)"
         rf"(?: a period of| a total of)? {_LONG}"
     ),
-    _compile(rf"(?<![\w.]){_LONG} {_STUDY}\b"),
+    compile_pattern(rf"(?<![\w.]){_LONG} {_STUDY}\b"),
 )
 
 
 def _durations(sentence: str) -> Iterator[Found]:
     for pattern in _DURATIONS:
         if match := pattern.search(sentence):
-            value = {"amount": _number(match["n"]), "unit": _time_unit(match["unit"])}
+            value = {"amount": to_number(match["n"]), "unit": to_time_unit(match["unit"])}
             yield RequirementKind.DURATION, value, match.start()
             return
 
@@ -443,25 +357,25 @@ _RULE = (
     r"(?:must|should) (?:be|remain|stay)(?: kept| maintained)?)"
 )
 _RANGE_NAME = r"(?P<name>[a-z][^.,;:()]{1,60}?)"
-_BETWEEN = _compile(
+_BETWEEN = compile_pattern(
     rf"{_RANGE_NAME} {_RULE} (?:between|within|from|in the range of)"
-    rf" (?P<min>{_DECIMAL}) ?(?P<unit1>{_MEASURE_UNIT})? ?(?:and|to|[-–−]) ?"
-    rf"(?P<max>{_DECIMAL}) ?(?P<unit>{_MEASURE_UNIT})?"
+    rf" (?P<min>{DECIMAL}) ?(?P<unit1>{MEASURE_UNIT})? ?(?:and|to|[-–−]) ?"
+    rf"(?P<max>{DECIMAL}) ?(?P<unit>{MEASURE_UNIT})?"
 )
-_PLUS_MINUS = _compile(
-    rf"{_RANGE_NAME} {_RULE} (?:at )?(?P<middle>{_DECIMAL}) ?(?P<unit1>{_MEASURE_UNIT})?"
-    rf" ?(?:±|\+/-) ?(?P<margin>{_DECIMAL}) ?(?P<unit>{_MEASURE_UNIT})?"
+_PLUS_MINUS = compile_pattern(
+    rf"{_RANGE_NAME} {_RULE} (?:at )?(?P<middle>{DECIMAL}) ?(?P<unit1>{MEASURE_UNIT})?"
+    rf" ?(?:±|\+/-) ?(?P<margin>{DECIMAL}) ?(?P<unit>{MEASURE_UNIT})?"
 )
-_STATED_RANGE = _compile(
+_STATED_RANGE = compile_pattern(
     r"\b(?:expected|acceptable|valid|permitted|allowed) range (?:for|of) "
     rf"(?:the )?{_RANGE_NAME} ?(?:is|was|:|=) ?(?:from |between )?"
-    rf"(?P<min>{_DECIMAL}) ?(?P<unit1>{_MEASURE_UNIT})? ?(?:and|to|[-–−]) ?"
-    rf"(?P<max>{_DECIMAL}) ?(?P<unit>{_MEASURE_UNIT})?"
+    rf"(?P<min>{DECIMAL}) ?(?P<unit1>{MEASURE_UNIT})? ?(?:and|to|[-–−]) ?"
+    rf"(?P<max>{DECIMAL}) ?(?P<unit>{MEASURE_UNIT})?"
 )
-_LIMIT = _compile(
+_LIMIT = compile_pattern(
     rf"{_RANGE_NAME} (?:must|should) (?:(?P<max>not exceed|be at most|be no more than|"
-    rf"stay below)|(?P<min>be at least|not fall below)) (?P<n>{_DECIMAL}) ?"
-    rf"(?P<unit>{_MEASURE_UNIT})?"
+    rf"stay below)|(?P<min>be at least|not fall below)) (?P<n>{DECIMAL}) ?"
+    rf"(?P<unit>{MEASURE_UNIT})?"
 )
 
 
@@ -471,14 +385,14 @@ def _ranges(sentence: str) -> Iterator[Found]:
             groups = match.groupdict()
             if "middle" in groups:
                 middle, margin = (
-                    Decimal(str(_number(groups[g]))) for g in ("middle", "margin")
+                    Decimal(str(to_number(groups[g]))) for g in ("middle", "margin")
                 )
                 bounds = {"min": float(middle - margin), "max": float(middle + margin)}
             elif "n" in groups:
                 side = "max" if groups["max"] else "min"
-                bounds = {side: _number(groups["n"])}
+                bounds = {side: to_number(groups["n"])}
             else:
-                bounds = {side: _number(groups[side]) for side in ("min", "max")}
+                bounds = {side: to_number(groups[side]) for side in ("min", "max")}
             if name := _clean_name(groups["name"]):
                 unit = groups["unit"] or groups.get("unit1")
                 value = {"variable": name, **bounds, "unit": unit}

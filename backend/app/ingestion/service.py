@@ -3,10 +3,8 @@
 import hashlib
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
-
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings
 from app.database.models import DocumentPassage, ProcessingStatus, ProjectFile
@@ -40,6 +38,29 @@ class IngestionService:
         Raises IngestionError if the file was not accepted (nothing is kept).
         A file that is accepted but cannot be parsed is returned as ``failed``.
         """
+        record = self.store(incoming, project_id=project_id, uploaded_by=uploaded_by)
+        self.process(record)
+        logger.info(
+            "Ingested project=%s file=%s type=%s size=%d status=%s",
+            project_id, record.id, record.file_type, record.size_bytes,
+            record.processing_status.value,
+        )
+        return record
+
+    def store(
+        self,
+        incoming: IncomingFile,
+        *,
+        project_id: uuid.UUID,
+        uploaded_by: str,
+        lineage_key: str | None = None,
+        also: Callable[[ProjectFile], None] | None = None,
+    ) -> ProjectFile:
+        """Validate, store and record one file, to be processed later.
+
+        Files with the same ``lineage_key`` are versions of one another. ``also`` adds
+        records that must be saved together with this one.
+        """
         file_type = validate(incoming, self._settings)
 
         file_id = uuid.uuid4()
@@ -56,14 +77,15 @@ class IngestionService:
             ) from error
 
         try:
-            record = self._files.add_as_next_version(
+            return self._files.add_as_next_version(
+                also=also,
                 id=file_id,
                 project_id=project_id,
                 original_filename=incoming.filename,
                 source_type=incoming.source_type,
                 source_path=incoming.source_path,
                 source_file_id=incoming.source_file_id,
-                lineage_key=incoming.lineage_key,
+                lineage_key=lineage_key or incoming.lineage_key,
                 file_type=file_type.name,
                 size_bytes=stored.size_bytes,
                 sha256=stored.sha256,
@@ -71,7 +93,7 @@ class IngestionService:
                 processing_status=ProcessingStatus.UPLOADED,
                 uploaded_by=uploaded_by,
             )
-        except SQLAlchemyError as error:
+        except Exception as error:
             logger.error(
                 "Record failed project=%s file=%s error=%s",
                 project_id, file_id, type(error).__name__,
@@ -80,14 +102,6 @@ class IngestionService:
             raise IngestionError(
                 "record_error", "The file could not be recorded.", server_fault=True
             ) from error
-
-        self._parse(record)
-        logger.info(
-            "Ingested project=%s file=%s type=%s size=%d status=%s",
-            project_id, file_id, record.file_type, record.size_bytes,
-            record.processing_status.value,
-        )
-        return record
 
     def list_files(
         self, project_id: uuid.UUID, *, limit: int, offset: int
@@ -124,9 +138,8 @@ class IngestionService:
         _, existing = self._files.passages(record.id, limit=1, offset=0)
         return self._process(record, keep_on_failure=existing > 0)
 
-    def _parse(self, record: ProjectFile) -> None:
-        # Synchronous for V1. To use a job queue later, enqueue the file ID here
-        # and leave the record as "pending".
+    def process(self, record: ProjectFile) -> None:
+        """Read a stored file. The outcome is saved in its ``processing_status``."""
         if record.file_type not in PARSERS and record.file_type not in EXTRACTORS:
             record.processing_status = ProcessingStatus.PENDING
             self._files.save(record)

@@ -12,6 +12,7 @@ from app.database.repositories import FileRepository, ProjectRepository
 from app.dataset.mapping import MappingService
 from app.dataset.preparation import PreparationService
 from app.dataset.service import DatasetService
+from app.documents.service import DocumentService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
 from app.issues.service import IssueReportService
@@ -154,6 +155,13 @@ def get_explanation_service(
     return ExplanationService(session, state.storage, settings, state.claude)
 
 
+def get_document_service(
+    request: Request, settings: SettingsDep, session: SessionDep
+) -> DocumentService:
+    state = request.app.state
+    return DocumentService(session, state.storage, settings, state.jobs)
+
+
 def get_workspace_service(session: SessionDep) -> WorkspaceService:
     return WorkspaceService(session)
 
@@ -172,4 +180,5 @@ PreparationDep = Annotated[PreparationService, Depends(get_preparation_service)]
 ValidationDep = Annotated[ValidationService, Depends(get_validation_service)]
 IssueReportDep = Annotated[IssueReportService, Depends(get_issue_report_service)]
 ExplanationDep = Annotated[ExplanationService, Depends(get_explanation_service)]
+DocumentDep = Annotated[DocumentService, Depends(get_document_service)]
 WorkspaceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]

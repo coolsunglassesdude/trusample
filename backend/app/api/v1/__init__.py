@@ -6,9 +6,10 @@ Add a ``routes_`` module per feature, and base its bodies on
 
 from fastapi import APIRouter
 
-from app.api.v1 import routes_projects, routes_workspace
+from app.api.v1 import routes_documents, routes_projects, routes_workspace
 from app.api.v1.errors import PREFIX
 
 router = APIRouter(prefix=PREFIX)
 router.include_router(routes_projects.router)
+router.include_router(routes_documents.router)
 router.include_router(routes_workspace.router)

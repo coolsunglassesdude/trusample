@@ -3,8 +3,8 @@
 Read-only. Every number is worked out from the stored records when it is asked for, so it
 can't disagree with them.
 
-Documents and named datasets do not exist yet. Until they do, a methodology version and a
-research file count as documents, and a dataset is named after its first file.
+Named datasets do not exist yet, so a dataset is named after its first file. Validation
+runs do not refer to documents yet, but to the methodology versions of the first endpoints.
 """
 
 import uuid
@@ -22,15 +22,16 @@ from app.database.models import (
     ActivityEvent,
     ActivityType,
     Dataset,
+    Document,
+    DocumentCategory,
+    DocumentStatus,
     Experiment,
     MethodologyRequirement,
     MethodologyStatus,
     MethodologyVersion,
-    ProcessingStatus,
     Project,
     ProjectFile,
     ProjectMember,
-    ResearchItem,
     RunStatus,
     ValidationRun,
 )
@@ -156,7 +157,7 @@ class WorkspaceService:
     def project_overview(self, project_id: uuid.UUID) -> ProjectOverview:
         """The caller must already have checked access to the project."""
         records = self._load([self._session.get_one(Project, project_id)])
-        methodology = self._latest_methodology(project_id)
+        documents = self._documents(project_id)
         dataset_counts = Counter(d.experiment_id for d in records.datasets())
         latest_status: dict[uuid.UUID, RunStatus] = {}
         for run in records.runs:  # newest first
@@ -170,13 +171,13 @@ class WorkspaceService:
             experiments=[
                 ExperimentView(
                     experiment,
-                    methodology.get(experiment.id),
+                    _methodology_for(experiment.id, documents),
                     dataset_counts[experiment.id],
                     latest_status.get(experiment.id),
                 )
                 for experiment in ExperimentRepository(self._session).list(project_id)
             ],
-            brain=self._brain(project_id),
+            brain=_brain([document for document, _ in documents]),
             recent_uploads=uploads[:3],
             recent_runs=self._run_views(records, records.runs[:5]),
             recent_activity=self._events(records.projects.values(), limit=6)[0],
@@ -334,19 +335,14 @@ class WorkspaceService:
             for run in runs
         ]
 
-    def _latest_methodology(
-        self, project_id: uuid.UUID
-    ) -> dict[uuid.UUID, MethodologyRef]:
-        """By experiment. A newer draft is shown as not verified."""
-        versions = self._session.scalars(
-            select(MethodologyVersion)
-            .join(Experiment, Experiment.id == MethodologyVersion.experiment_id)
-            .where(Experiment.project_id == project_id)
-            .order_by(MethodologyVersion.version)
-        )
-        latest = {version.experiment_id: version for version in versions}
-        refs = self._methodology_refs(latest.values())
-        return {key: refs[version.id] for key, version in latest.items()}
+    def _documents(self, project_id: uuid.UUID) -> Sequence:
+        """Pairs of a document and its file, the newest first."""
+        return self._session.execute(
+            select(Document, ProjectFile)
+            .join(ProjectFile, ProjectFile.id == Document.file_id)
+            .where(Document.project_id == project_id)
+            .order_by(ProjectFile.uploaded_at.desc(), Document.id)
+        ).all()
 
     def _methodology_refs(
         self, versions: Collection[MethodologyVersion]
@@ -378,27 +374,41 @@ class WorkspaceService:
             for version in versions
         }
 
-    def _brain(self, project_id: uuid.UUID) -> BrainView:
-        methodology = self._session.scalars(
-            select(MethodologyVersion.status)
-            .join(Experiment, Experiment.id == MethodologyVersion.experiment_id)
-            .where(Experiment.project_id == project_id)
-        ).all()
-        # Written notes are not documents.
-        files = self._session.scalars(
-            select(ProjectFile.processing_status)
-            .join(ResearchItem, ResearchItem.file_id == ProjectFile.id)
-            .where(ResearchItem.project_id == project_id)
-        ).all()
-        if not methodology and not files:
-            status = "empty"
-        elif MethodologyStatus.DRAFT in methodology or ProcessingStatus.FAILED in files:
-            status = "needs_review"
-        elif any(file is not ProcessingStatus.COMPLETED for file in files):
-            status = "processing"
-        else:
-            status = "ready"
-        return BrainView(status, len(methodology), len(files))
+
+def _methodology_for(
+    experiment_id: uuid.UUID, documents: Sequence
+) -> MethodologyRef | None:
+    """The newest that can be read. One for this experiment goes before a general one."""
+    readable = [
+        (document, file)
+        for document, file in documents
+        if document.category is DocumentCategory.METHODOLOGY
+        and document.status in (DocumentStatus.PROCESSED, DocumentStatus.NEEDS_REVIEW)
+    ]
+    for wanted in (experiment_id, None):
+        for document, file in readable:
+            if document.experiment_id == wanted:
+                return MethodologyRef(
+                    document_id=document.id,
+                    filename=file.original_filename,
+                    version=file.version,
+                    verified=document.verified is True,
+                )
+    return None
+
+
+def _brain(documents: Collection[Document]) -> BrainView:
+    statuses = {document.status for document in documents}
+    if not statuses:
+        status = "empty"
+    elif statuses & {DocumentStatus.NEEDS_REVIEW, DocumentStatus.FAILED}:
+        status = "needs_review"
+    elif DocumentStatus.PROCESSING in statuses:
+        status = "processing"
+    else:
+        status = "ready"
+    methodology = sum(d.category is DocumentCategory.METHODOLOGY for d in documents)
+    return BrainView(status, methodology, len(documents) - methodology)
 
 
 @dataclass(frozen=True)

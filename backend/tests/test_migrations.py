@@ -101,6 +101,19 @@ def test_migrated_database_enforces_text_or_file(
     engine.dispose()
 
 
+def _contents(engine):
+    """Every table's definition and rows, apart from Alembic's own."""
+    with engine.connect() as connection:
+        tables = connection.execute(
+            text("SELECT name, sql FROM sqlite_master WHERE name != 'alembic_version'")
+        ).all()
+        return set(tables), {
+            name: connection.execute(text(f'SELECT * FROM "{name}"')).all()
+            for name in inspect(engine).get_table_names()
+            if name != "alembic_version"
+        }
+
+
 def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'rollback.db').as_posix()}"
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
@@ -108,31 +121,18 @@ def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     command.upgrade(config, "0009")
     engine = create_db_engine(url)
 
-    def contents():
-        """Every table's definition and rows, apart from Alembic's own."""
-        with engine.connect() as connection:
-            tables = connection.execute(
-                text("SELECT name, sql FROM sqlite_master WHERE name != 'alembic_version'")
-            ).all()
-            names = [name for name in inspect(engine).get_table_names()]
-            return set(tables), {
-                name: connection.execute(text(f'SELECT * FROM "{name}"')).all()
-                for name in names
-                if name != "alembic_version"
-            }
-
     with Session(engine) as session:
         _add_old_project(session)
         session.commit()
-    tables, rows = contents()
+    tables, rows = _contents(engine)
 
     command.upgrade(config, "0010")
-    new_tables, new_rows = contents()
+    new_tables, new_rows = _contents(engine)
     assert tables < new_tables  # only additions
     assert new_rows == rows | {"jobs": [], "activity_events": []}
 
     command.downgrade(config, "0009")
-    assert contents() == (tables, rows)
+    assert _contents(engine) == (tables, rows)
     engine.dispose()
 
 
@@ -182,4 +182,25 @@ def test_project_details_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
     command.downgrade(config, "0010")
     assert rows() == before
+    engine.dispose()
+
+
+def test_documents_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'documents.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0011")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        _add_old_project(session)
+        session.commit()
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0012")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    assert new_rows == rows | {"documents": [], "document_requirements": []}
+
+    command.downgrade(config, "0011")
+    assert _contents(engine) == (tables, rows)
     engine.dispose()

@@ -332,6 +332,100 @@ class ResearchItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class DocumentCategory(str, enum.Enum):
+    METHODOLOGY = "methodology"
+    RESEARCH_CONTEXT = "research_context"  # never a source of validation rules
+
+
+class DocumentStatus(str, enum.Enum):
+    PROCESSING = "processing"
+    PROCESSED = "processed"
+    NEEDS_REVIEW = "needs_review"  # methodology that is not verified yet
+    FAILED = "failed"
+
+
+class Document(Base):
+    """One uploaded version of a document, about one experiment or the whole project.
+
+    The name, version, size and time are those of its file.
+    """
+
+    __tablename__ = "documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id"), index=True
+    )
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("experiments.id")
+    )
+    file_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("project_files.id"), unique=True
+    )
+    category: Mapped[DocumentCategory] = mapped_column(_string_enum(DocumentCategory))
+    status: Mapped[DocumentStatus] = mapped_column(
+        _string_enum(DocumentStatus), default=DocumentStatus.PROCESSING
+    )
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    # Methodology only. Once verified, nothing about the document can change.
+    verified_by: Mapped[str | None] = mapped_column(String(255))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def verified(self) -> bool | None:
+        """None for research context, which is never verified."""
+        is_methodology = self.category is DocumentCategory.METHODOLOGY
+        return self.verified_at is not None if is_methodology else None
+
+
+class RequirementType(str, enum.Enum):
+    """The kinds of requirement a document can state, as the frontend names them."""
+
+    SAMPLE_SIZE = "sample_size"
+    REQUIRED_VARIABLES = "required_variables"
+    GROUPS_CONDITIONS = "groups_conditions"
+    MEASUREMENT_FREQUENCY = "measurement_frequency"
+    EXPERIMENT_DURATION = "experiment_duration"
+    MEASUREMENT_UNITS = "measurement_units"
+    EXPECTED_RANGES = "expected_ranges"
+
+
+class RequirementDecision(str, enum.Enum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
+
+
+class DocumentRequirement(Base):
+    """A requirement in words. Only a confirmed one may become a validation rule."""
+
+    __tablename__ = "document_requirements"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id", "position", name="uq_document_requirements_position"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id"))
+    position: Mapped[int]
+    kind: Mapped[RequirementType] = mapped_column(_string_enum(RequirementType))
+    statement: Mapped[str] = mapped_column(Text)
+    # What ``app/documents/statements.py`` understood. None if it can't be checked
+    # automatically: that must be reported, and never counts as met.
+    interpretation: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # Where a suggestion was found. None if a researcher wrote it.
+    source: Mapped[str | None] = mapped_column(Text)
+    decision: Mapped[RequirementDecision] = mapped_column(
+        _string_enum(RequirementDecision)
+    )
+    decided_by: Mapped[str | None] = mapped_column(String(255))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
 class Dataset(Base):
     """One table in one exact file version, registered for one experiment.
 

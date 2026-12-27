@@ -1,7 +1,7 @@
 """Database access for projects and file records."""
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
@@ -99,8 +99,13 @@ class FileRepository:
         )
         return {file.id: (file, newest) for file, newest in rows}
 
-    def add_as_next_version(self, **fields) -> ProjectFile:
+    def add_as_next_version(
+        self, *, also: Callable[[ProjectFile], None] | None = None, **fields
+    ) -> ProjectFile:
         """Insert a record, numbering it after any earlier versions.
+
+        ``also`` adds what must be saved together with it, or not at all. It may be
+        called again, for the next attempt.
 
         The unique constraint settles races between simultaneous uploads of the
         same file; the loser simply retries with the next number.
@@ -115,6 +120,9 @@ class FileRepository:
             record = ProjectFile(**fields, version=(latest or 0) + 1)
             self._session.add(record)
             try:
+                if also:
+                    self._session.flush()  # what is added may refer to the record
+                    also(record)
                 self._session.commit()
                 return record
             except IntegrityError:
