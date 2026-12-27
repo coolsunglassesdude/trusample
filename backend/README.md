@@ -273,6 +273,23 @@ first endpoints, under `/api/projects`, keep working as before.
 
 `app/workspace` works out every count from the stored records when it is asked for.
 
+### Connecting the frontend
+
+The frontend needs an adapter that implements its `Services` with the endpoints above. It
+isn't written into the frontend yet. The answers are exactly the frontend's types, so the
+adapter only has to:
+
+- send `credentials: "include"` with every request, and pass on `code` and `message` as a
+  `ServiceError`. No answer at all is `unavailable`, and any other text is `unknown`.
+- send only the fields that an endpoint knows. Others are refused, so a whole `Project`
+  can't be sent back as a `ProjectInput`.
+- leave out `experimentId` in an upload when it is null, and `methodologyId` in an address.
+- upload with `XMLHttpRequest` and `withCredentials`, which reports progress.
+- read the name of a download from `Content-Disposition` (`filename*=UTF-8''...`).
+
+`tests/test_v1_journey.py` goes from the sign-up to the PDF, and tries every project
+endpoint as a second person. A new endpoint needs a body there.
+
 ### Documents and requirements
 
 An upload is a form with `file`, `category` and, unless it is about the whole project,
