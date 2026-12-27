@@ -54,14 +54,51 @@ def _string_enum(enum_class: type[enum.Enum]) -> Enum:
     )
 
 
+class ResearchCategory(str, enum.Enum):
+    AGRICULTURE = "Agriculture"
+    BIOLOGY = "Biology"
+    CHEMISTRY = "Chemistry"
+    ENVIRONMENTAL_SCIENCE = "Environmental Science"
+    MATERIALS_SCIENCE = "Materials Science"
+    MEDICINE_AND_HEALTH = "Medicine & Health"
+    PHYSICS = "Physics"
+    PSYCHOLOGY = "Psychology"
+    OTHER = "Other"
+
+
+class ProjectStatus(str, enum.Enum):
+    """Only informs. It never locks a project or hides its data."""
+
+    ACTIVE = "active"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+
+
 class Project(Base):
     __tablename__ = "projects"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    category: Mapped[ResearchCategory] = mapped_column(
+        _string_enum(ResearchCategory),
+        default=ResearchCategory.OTHER,
+        server_default=ResearchCategory.OTHER.value,
+    )
+    status: Mapped[ProjectStatus] = mapped_column(
+        _string_enum(ProjectStatus),
+        default=ProjectStatus.ACTIVE,
+        server_default=ProjectStatus.ACTIVE.value,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+    # When it was last edited, or given an experiment. None if never.
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def updated_at(self) -> datetime:
+        return self.changed_at or self.created_at
 
 
 class ProjectMember(Base):
@@ -152,6 +189,7 @@ class Experiment(Base):
         ForeignKey("projects.id"), index=True
     )
     name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_by: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now

@@ -1,10 +1,21 @@
-"""What all request and response bodies of ``/api/v1`` have in common."""
+"""What the request and response bodies of ``/api/v1`` have in common."""
 
+import re
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    PlainSerializer,
+    StringConstraints,
+)
 from pydantic.alias_generators import to_camel
+
+# Control characters except tabs and line breaks, and unpaired surrogates. Databases may
+# refuse them, and nobody types them on purpose.
+_UNSTORABLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
 
 
 def _to_iso(value: datetime) -> str:
@@ -16,6 +27,30 @@ def _to_iso(value: datetime) -> str:
 
 
 Timestamp = Annotated[datetime, PlainSerializer(_to_iso, return_type=str)]
+
+
+def _check_text(value: str) -> str:
+    if _UNSTORABLE.search(value):
+        raise ValueError("The text has characters that can't be stored.")
+    return value
+
+
+def _check_name(value: str) -> str:
+    if not value:
+        raise ValueError("Enter a name.")
+    if re.search(r"[\t\r\n]", value):
+        raise ValueError("Write the name on one line.")
+    return value
+
+
+# The limits are those of the frontend's input fields.
+def text_up_to(length: int) -> Any:
+    """Text without the spaces around it, no longer than ``length``."""
+    limits = StringConstraints(strip_whitespace=True, max_length=length)
+    return Annotated[str, limits, AfterValidator(_check_text)]
+
+
+Name = Annotated[text_up_to(120), AfterValidator(_check_name)]
 
 
 class Schema(BaseModel):

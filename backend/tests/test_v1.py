@@ -23,7 +23,7 @@ class Body(Schema):
     @classmethod
     def _check(cls, value):
         if value < 0:
-            raise ValueError("must not be negative")
+            raise ValueError("The number of rows is negative.")
         return value
 
 
@@ -111,7 +111,7 @@ def test_every_error_has_one_code_and_message(v1, caplog, error, status, code, m
     [
         ({}, "displayName: Field required"),
         ({"displayName": "secret"}, "displayName: String should have at most 5 characters"),
-        ({"displayName": "a", "rowCount": -1}, "rowCount: must not be negative"),
+        ({"displayName": "a", "rowCount": -1}, "The number of rows is negative."),
         ({"displayName": "a", "colour": 1}, "colour: Extra inputs are not permitted"),
     ],
 )

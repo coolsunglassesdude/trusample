@@ -216,7 +216,22 @@ first endpoints, under `/api/projects`, keep working as before.
   as `2026-01-31T09:30:00.000Z`.
 - Every error is `{"code": ..., "message": ...}`, with one of the frontend's six codes.
   Raise the usual errors; `app/api/v1/errors.py` translates them.
+- Use `OwnProject` on every project route. Someone else's project is `not_found`, exactly
+  like one that does not exist.
 - To call the API from a browser on another address, set `TRUSAMPLE_CORS_ORIGINS`.
+
+| Frontend method | Endpoint |
+| --- | --- |
+| `dashboard.getOverview` | `GET /dashboard` |
+| `projects.list`, `create` | `GET`, `POST /projects` |
+| `projects.get`, `update` | `GET`, `PUT /projects/{id}` |
+| `projects.getOverview` | `GET /projects/{id}/overview` |
+| `projects.listExperiments`, `addExperiment` | `GET`, `POST /projects/{id}/experiments` |
+| `activity.list` | `GET /activity?projectId=&type=&page=&pageSize=` |
+
+`app/workspace` works out every count from the stored records when it is asked for. Until
+documents and named datasets exist, a methodology version and a research file count as
+documents, and a dataset is named after its first file.
 
 ## How background jobs work
 

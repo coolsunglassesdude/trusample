@@ -70,9 +70,11 @@ def v1_validation_error(error: RequestValidationError) -> Response:
         return v1_error(404)  # nothing can have an ID of the wrong form
     if first["type"] == "json_invalid" or not fields:
         return v1_error(422)
-    message = first["msg"].removeprefix("Value error, ")
+    if first["type"] == "value_error":  # written by us, as a whole sentence
+        message = first["msg"].removeprefix("Value error, ")
+        return v1_error(422, {"message": message})
     field = ".".join(str(part) for part in fields)
-    return v1_error(422, {"message": f"{field}: {message}"})
+    return v1_error(422, {"message": f"{field}: {first['msg']}"})
 
 
 class UnexpectedErrorMiddleware:

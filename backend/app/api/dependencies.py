@@ -15,12 +15,14 @@ from app.dataset.service import DatasetService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
 from app.issues.service import IssueReportService
+from app.project_brain.errors import NotFoundError
 from app.project_brain.experiments import ExperimentService
 from app.project_brain.methodology import MethodologyService
 from app.project_brain.overview import OverviewService
 from app.project_brain.projects import ProjectService
 from app.project_brain.research import ResearchService
 from app.validation.service import ValidationService
+from app.workspace.service import WorkspaceService
 
 
 def get_settings(request: Request) -> Settings:
@@ -73,6 +75,19 @@ def require_project_access(
             403,
             {"code": "forbidden", "message": "You do not have access to this project."},
         )
+    return project_id
+
+
+def require_own_project(
+    project_id: uuid.UUID, user_id: CurrentUserId, session: SessionDep
+) -> uuid.UUID:
+    """For ``/api/v1``. Use on every project route.
+
+    Someone else's project gives the same answer as one that does not exist, so that
+    nobody can find out which projects there are.
+    """
+    if not ProjectRepository(session).is_member(project_id, user_id):
+        raise NotFoundError("project_not_found", "This project does not exist.")
     return project_id
 
 
@@ -139,7 +154,12 @@ def get_explanation_service(
     return ExplanationService(session, state.storage, settings, state.claude)
 
 
+def get_workspace_service(session: SessionDep) -> WorkspaceService:
+    return WorkspaceService(session)
+
+
 ProjectAccess = Annotated[uuid.UUID, Depends(require_project_access)]
+OwnProject = Annotated[uuid.UUID, Depends(require_own_project)]
 IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ProjectDep = Annotated[ProjectService, Depends(get_project_service)]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
@@ -152,3 +172,4 @@ PreparationDep = Annotated[PreparationService, Depends(get_preparation_service)]
 ValidationDep = Annotated[ValidationService, Depends(get_validation_service)]
 IssueReportDep = Annotated[IssueReportService, Depends(get_issue_report_service)]
 ExplanationDep = Annotated[ExplanationService, Depends(get_explanation_service)]
+WorkspaceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]

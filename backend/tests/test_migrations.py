@@ -1,3 +1,4 @@
+import uuid
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,19 @@ def test_migrations_match_models_and_reverse(tmp_path, monkeypatch):
     engine.dispose()
 
 
+def _add_old_project(session):
+    """Add a project as it was first stored, without the columns added since."""
+    project_id = uuid.uuid4()
+    session.execute(
+        text(
+            "INSERT INTO projects (id, name, created_at)"
+            " VALUES (:id, 'Existing', '2026-01-02 03:04:05.000000')"
+        ),
+        {"id": project_id.hex},
+    )
+    return project_id
+
+
 def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'existing.db').as_posix()}"
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
@@ -36,13 +50,11 @@ def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
     command.upgrade(config, "0001")
     engine = create_db_engine(url)
     with Session(engine) as session:
-        project = Project(name="Existing")
-        session.add(project)
-        session.flush()
+        project_id = _add_old_project(session)
         # Not session.add: that would also write columns added by later migrations.
         session.execute(
             insert(ProjectFile).values(
-                project_id=project.id,
+                project_id=project_id,
                 original_filename="a.csv",
                 source_type=SourceType.LOCAL_UPLOAD,
                 lineage_key="local:a.csv",
@@ -110,7 +122,7 @@ def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
             }
 
     with Session(engine) as session:
-        session.add(Project(name="Existing"))
+        _add_old_project(session)
         session.commit()
     tables, rows = contents()
 
@@ -121,4 +133,53 @@ def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
     command.downgrade(config, "0009")
     assert contents() == (tables, rows)
+    engine.dispose()
+
+
+def test_project_details_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'details.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0010")
+    engine = create_db_engine(url)
+
+    def rows():
+        with engine.connect() as connection:
+            return [
+                connection.execute(text(f"SELECT * FROM {table}")).mappings().all()
+                for table in ("projects", "experiments", "project_members")
+            ]
+
+    # Written the way the older code does, which knows nothing of the new columns.
+    old_project = "INSERT INTO projects (id, name, created_at) VALUES (:id, 'Old', :now)"
+    now = "2026-01-02 03:04:05.000000"
+    with engine.begin() as connection:
+        connection.execute(text(old_project), {"id": "1" * 32, "now": now})
+        connection.execute(
+            text("INSERT INTO project_members VALUES (:id, 'alice')"), {"id": "1" * 32}
+        )
+        connection.execute(
+            text(
+                "INSERT INTO experiments (id, project_id, name, created_by, created_at)"
+                " VALUES (:id, :id, 'Trial', 'alice', :now)"
+            ),
+            {"id": "1" * 32, "now": now},
+        )
+    before = rows()
+
+    command.upgrade(config, "0011")
+    with engine.begin() as connection:
+        connection.execute(text(old_project), {"id": "2" * 32, "now": now})
+    with Session(engine) as session:
+        projects = session.scalars(select(Project)).all()
+        assert len(projects) == 2
+        for project in projects:
+            details = (project.description, project.category.value, project.status.value)
+            assert details == ("", "Other", "active")
+            assert project.updated_at == project.created_at
+        session.delete(session.get(Project, projects[1].id))
+        session.commit()
+
+    command.downgrade(config, "0010")
+    assert rows() == before
     engine.dispose()
