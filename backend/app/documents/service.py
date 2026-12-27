@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import BinaryIO
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.activity.log import record_activity
@@ -19,6 +19,7 @@ from app.config import Settings
 from app.database.models import (
     ActivityType,
     DatasetMapping,
+    DatasetRun,
     Document,
     DocumentCategory,
     DocumentPassage,
@@ -59,8 +60,7 @@ class DocumentView:
     document: Document
     file: ProjectFile
     experiment_name: str | None
-    # Validation runs can't refer to a document yet.
-    run_count: int = 0
+    run_count: int = 0  # validation runs that were made with it
 
 
 @dataclass(frozen=True)
@@ -204,7 +204,13 @@ class DocumentService:
         Column decisions made for a methodology go with it. The Transformation Log keeps
         what was decided.
         """
-        file = self.get(project_id, document_id).file
+        view = self.get(project_id, document_id)
+        file = view.file
+        if view.run_count:
+            raise ConflictError(
+                "document_in_use", "Validation runs refer to this document."
+            )
+        # The database refuses too, for instance if a run was started just now.
         with transaction(
             self._session, "document_in_use", "Other records refer to this document."
         ):
@@ -437,7 +443,16 @@ class DocumentService:
 
 
 _WITH_FILE = (
-    select(Document, ProjectFile, Experiment.name)
+    select(
+        Document,
+        ProjectFile,
+        Experiment.name,
+        select(func.count())
+        .select_from(DatasetRun)
+        .where(DatasetRun.document_id == Document.id)
+        .correlate(Document)
+        .scalar_subquery(),
+    )
     .join(ProjectFile, ProjectFile.id == Document.file_id)
     .outerjoin(Experiment, Experiment.id == Document.experiment_id)
 )

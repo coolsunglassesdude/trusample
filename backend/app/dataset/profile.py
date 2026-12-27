@@ -19,6 +19,11 @@ from app.dataset.values import Kind, classify
 # Counted as missing, as in the frontend, but always shown as they are written.
 _MISSING_WORDS = {"na", "n/a", "nan", "null"}
 
+
+def is_missing(text: str | None) -> bool:
+    return text is None or text.strip().lower() in _MISSING_WORDS
+
+
 ColumnType = Literal["number", "date", "text", "mixed", "empty"]
 
 
@@ -121,7 +126,7 @@ class _Watcher:
         self.columns += [_Column() for _ in row[len(self.columns) :]]
         texts = [as_text(value) for value in row]
         for column, value, text in zip(self.columns, row, texts):
-            if text is not None and text.strip().lower() not in _MISSING_WORDS:
+            if not is_missing(text):
                 column.add(value, text)
         while texts and texts[-1] is None:  # a short row equals a padded one
             texts.pop()

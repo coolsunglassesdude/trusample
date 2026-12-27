@@ -29,6 +29,7 @@ from app.api.errors import (
     handle_validation_error,
 )
 from app.api.v1.errors import UnexpectedErrorMiddleware
+from app.checks.service import register_run_jobs
 from app.config import Settings
 from app.database.connection import create_db_engine
 from app.dataset.versions import register_dataset_jobs
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.jobs = JobQueue()
     register_document_jobs(app.state.jobs, app.state.storage, settings)
     register_dataset_jobs(app.state.jobs, app.state.storage, settings)
+    register_run_jobs(app.state.jobs, app.state.storage, settings)
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)

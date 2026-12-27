@@ -119,13 +119,13 @@ def prepare(
     table: Table,
     columns: Sequence[tuple[ColumnProfile, ColumnMapping | None]],
 ) -> WorkingCopy:
-    row_numbers, raw_columns, changes = _load(table, len(columns))
+    row_numbers, raw_columns, changes = load_rows(table, len(columns))
     prepared = []
     for (profile, mapping), originals in zip(columns, raw_columns):
         if mapping and mapping.role is ColumnRole.IGNORED:
             changes.append(Change(ChangeCode.COLUMN_LEFT_OUT, profile.position, []))
             continue
-        conversion = _convert(originals, mapping.role if mapping else None)
+        conversion = convert(originals, mapping.role if mapping else None)
         prepared.append(
             PreparedColumn(
                 position=profile.position,
@@ -146,7 +146,7 @@ def prepare(
     return WorkingCopy(dataset_id, row_numbers, prepared, changes)
 
 
-def _load(
+def load_rows(
     table: Table, width: int
 ) -> tuple[list[int], list[list[Any]], list[Change]]:
     """Read every row that has data, one list per column."""
@@ -194,7 +194,7 @@ class _Conversion:
         self.problems[index] = problem
 
 
-def _convert(originals: list[Any], role: ColumnRole | None) -> _Conversion:
+def convert(originals: list[Any], role: ColumnRole | None) -> _Conversion:
     classified: dict[int, tuple[Kind, Clue | None]] = {}
     result = _Conversion(PreparedKind.AS_WRITTEN, list(originals))
     for index, value in enumerate(originals):

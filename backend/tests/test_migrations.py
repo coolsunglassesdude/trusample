@@ -357,3 +357,56 @@ def test_mappings_and_research_sets_can_be_added_and_rolled_back(tmp_path, monke
     command.downgrade(config, "0013")
     assert _contents(engine) == (tables, rows)
     engine.dispose()
+
+
+def test_runs_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'runs.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0014")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        project = _add_old_project(session).hex
+        session.commit()
+    row = {"id": project, "now": "2026-01-01 00:00:00.000000"}
+    with engine.begin() as connection:
+        for statement in (
+            "INSERT INTO experiments (id, project_id, name, created_by, created_at)"
+            " VALUES (:id, :id, 'Trial', 'alice', :now)",
+            "INSERT INTO project_files (id, project_id, original_filename, source_type,"
+            " lineage_key, version, file_type, size_bytes, sha256, storage_key,"
+            " processing_status, uploaded_by, uploaded_at) VALUES (:id, :id, 'a.csv',"
+            " 'local_upload', 'a', 1, 'csv', 1, 'x', 'a.csv', 'completed', 'alice', :now)",
+            "INSERT INTO named_datasets (id, project_id, experiment_id, name, name_key,"
+            " description, created_by, created_at)"
+            " VALUES (:id, :id, :id, 'A', 'a', '', 'alice', :now)",
+            "INSERT INTO dataset_versions (id, dataset_id, version, file_id, status)"
+            " VALUES (:id, :id, 1, :id, 'processed')",
+        ):
+            connection.execute(text(statement), row)
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0015")
+    new_tables, new_rows = _contents(engine)
+    assert tables < new_tables  # only additions
+    added = {"dataset_runs", "run_findings", "finding_reviews"}
+    assert new_rows == rows | {name: [] for name in added}
+
+    with engine.begin() as connection:  # rolling back also works once they are used
+        for statement in (
+            "INSERT INTO dataset_runs (id, number, project_id, version_id, type, status,"
+            " checks, mappings, rule_set_version, error_count, warning_count,"
+            " information_count, needs_review_count, started_by, started_at)"
+            " VALUES (:id, 1, :id, :id, 'general', 'queued', '[]', '[]', 1, 0, 0, 0, 0,"
+            " 'alice', :now)",
+            "INSERT INTO run_findings (id, run_id, position, check_name, severity, title,"
+            " description, rule, rows, evidence)"
+            " VALUES (:id, :id, 1, 'missing_data', 'error', 't', 'd', 'r', '[2]', '[]')",
+            "INSERT INTO finding_reviews VALUES (:id, 'reviewed', 'alice', :now)",
+            "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
+            " VALUES (:id, 'validate_dataset', '{}', 'queued', 0, :now)",
+        ):
+            connection.execute(text(statement), row)
+    command.downgrade(config, "0014")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()

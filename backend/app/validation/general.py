@@ -410,7 +410,7 @@ def _date_formats(
             evidence={"day_first": len(day_first), "month_first": len(month_first)},
             **affected(copy, column, min(day_first, month_first, key=len)),
         )
-    formats = {i: _date_format(column.originals[i]) for i in dates}
+    formats = {i: date_format(column.originals[i]) for i in dates}
     counts = Counter(formats.values())
     if len(counts) > 1:
         usual = counts.most_common(1)[0][0]
@@ -426,7 +426,7 @@ def _date_formats(
         )
 
 
-def _date_format(value: Any) -> str:
+def date_format(value: Any) -> str:
     if not isinstance(value, str):
         return "Excel date"
     text = re.sub(r"[A-Za-z]{3,}", "Month", value.strip())
@@ -545,7 +545,7 @@ def _labels(copy: WorkingCopy, column: PreparedColumn) -> Iterator[Finding]:
         return
     keys = sorted(spellings, key=lambda key: -len(indexes[key]))
     for position, usual in enumerate(keys):
-        similar = [k for k in keys[position + 1 :] if _is_similar(usual, k)]
+        similar = [k for k in keys[position + 1 :] if is_similar(usual, k)]
         for key in similar:
             yield _finding(
                 "consistency",
@@ -563,7 +563,7 @@ def _labels(copy: WorkingCopy, column: PreparedColumn) -> Iterator[Finding]:
             )
 
 
-def _is_similar(first: str, second: str) -> bool:
+def is_similar(first: str, second: str) -> bool:
     if (
         min(len(first), len(second)) < _MIN_SIMILAR_LENGTH
         or max(len(first), len(second)) > 100

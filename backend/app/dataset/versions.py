@@ -7,7 +7,7 @@ job. The original is only ever read, and no version replaces another.
 import logging
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import islice
@@ -33,7 +33,7 @@ from app.database.models import (
 from app.database.repositories import FileRepository
 from app.dataset.display import as_text
 from app.dataset.profile import TableProfile, data_rows
-from app.dataset.reading import DATASET_FILE_TYPES, NO_TABLE
+from app.dataset.reading import DATASET_FILE_TYPES, NO_TABLE, Table
 from app.dataset.service import DatasetService
 from app.ingestion.incoming import IncomingFile
 from app.ingestion.service import IngestionService
@@ -175,12 +175,32 @@ class DatasetVersionService:
         width = len(view.profile.columns)
         if start >= view.profile.row_count:
             return []
-        with self._tables.open(view.dataset.project_id, view.version.table_id) as table:
+        with self.open_table(view) as table:
             found = []
             for row in islice(data_rows(table), start, start + count):
                 values = [as_text(value) for value in row[:width]]
                 found.append(values + [None] * (width - len(values)))
             return found
+
+    def numbered_rows(
+        self, view: VersionView, numbers: Iterable[int]
+    ) -> Sequence[tuple[int, DataRow]]:
+        """Rows by their number in the file, where the header is usually row 1."""
+        wanted = set(numbers)
+        width = len(view.profile.columns)
+        found = []
+        with self.open_table(view) as table:
+            for number, row in table.rows:
+                if len(found) == len(wanted):
+                    break
+                if number in wanted:
+                    values = [as_text(value) for value in row[:width]]
+                    found.append((number, values + [None] * (width - len(values))))
+        return found
+
+    def open_table(self, view: VersionView) -> AbstractContextManager[Table]:
+        """The table of a version that was read, from the original file."""
+        return self._tables.open(view.dataset.project_id, view.version.table_id)
 
     # Preparing
 

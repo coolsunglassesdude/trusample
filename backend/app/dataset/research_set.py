@@ -192,7 +192,7 @@ def find_passages(
     A whole name such as "grain yield" counts, and so does each of its words that is not
     too general. Rare terms count more than common ones.
     """
-    terms = _terms(names)
+    terms = search_terms(names)
     total = 0
     counts: Counter[str] = Counter()
     found: list[tuple[DocumentPassage, list[str]]] = []
@@ -222,7 +222,7 @@ def find_passages(
     return [Match(p, own, round(score / (score + 2), 2)) for score, p, own in best]
 
 
-def _terms(names: Iterable[str]) -> dict[str, tuple[str, ...]]:
+def search_terms(names: Iterable[str]) -> dict[str, tuple[str, ...]]:
     """What to search for, as it is shown and as it is compared."""
     terms: dict[str, tuple[str, ...]] = {}
     known: set[tuple[str, ...]] = set()

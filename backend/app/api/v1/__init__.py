@@ -10,6 +10,7 @@ from app.api.v1 import (
     routes_datasets,
     routes_documents,
     routes_projects,
+    routes_validation,
     routes_workspace,
 )
 from app.api.v1.errors import PREFIX
@@ -18,4 +19,5 @@ router = APIRouter(prefix=PREFIX)
 router.include_router(routes_projects.router)
 router.include_router(routes_documents.router)
 router.include_router(routes_datasets.router)
+router.include_router(routes_validation.router)
 router.include_router(routes_workspace.router)

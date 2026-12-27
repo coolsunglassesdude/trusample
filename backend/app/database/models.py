@@ -616,7 +616,7 @@ class RunTrigger(str, enum.Enum):
 
 
 class RunStatus(str, enum.Enum):
-    QUEUED = "queued"  # for a job queue; runs are synchronous for now
+    QUEUED = "queued"  # not used by the first endpoints
     RUNNING = "running"
     COMPLETED = "completed"  # every check that could run did; NOT "no problems"
     FAILED = "failed"
@@ -659,6 +659,8 @@ class Severity(str, enum.Enum):
     ERROR = "error"  # breaks a clear rule
     WARNING = "warning"  # needs the researcher's review
     INFORMATION = "information"
+    # Only in ``RunFinding``: the rules can't tell whether something is wrong.
+    NEEDS_REVIEW = "needs_review"
 
 
 class SourceEngine(str, enum.Enum):
@@ -729,6 +731,104 @@ class IssueExplanation(Base):
         DateTime(timezone=True), default=utc_now
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ValidationType(str, enum.Enum):
+    BOTH = "both"
+    GENERAL = "general"
+    METHODOLOGY = "methodology"
+
+
+def run_code(number: int) -> str:
+    """How researchers see a run, such as VR-0007."""
+    return f"VR-{number:04d}"
+
+
+class DatasetRun(Base):
+    """One validation of a dataset version. Never changed once finished.
+
+    ``ValidationRun`` is the same for the first endpoints, whose methodologies and column
+    mappings are other records.
+    """
+
+    __tablename__ = "dataset_runs"
+    __table_args__ = (UniqueConstraint("number", name="uq_dataset_runs_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    number: Mapped[int]  # see ``run_code``
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"), index=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset_versions.id"), index=True
+    )
+    # None if only the data itself was checked. Verified documents never change.
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id"), index=True
+    )
+    type: Mapped[ValidationType] = mapped_column(_string_enum(ValidationType))
+    status: Mapped[RunStatus] = mapped_column(
+        _string_enum(RunStatus), default=RunStatus.QUEUED
+    )
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    # The chosen checks in order, each with its status and the number of findings.
+    checks: Mapped[list] = mapped_column(JSON)
+    # The confirmed columns as they were at the start, because they can change later.
+    mappings: Mapped[list] = mapped_column(JSON)
+    rule_set_version: Mapped[int]
+
+    error_count: Mapped[int] = mapped_column(default=0)
+    warning_count: Mapped[int] = mapped_column(default=0)
+    information_count: Mapped[int] = mapped_column(default=0)
+    needs_review_count: Mapped[int] = mapped_column(default=0)
+
+    started_by: Mapped[str] = mapped_column(String(255))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunFinding(Base):
+    """What a check found, with the evidence for it. Never changed."""
+
+    __tablename__ = "run_findings"
+    __table_args__ = (
+        UniqueConstraint("run_id", "position", name="uq_run_findings_position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dataset_runs.id"))
+    position: Mapped[int]
+    check_name: Mapped[str] = mapped_column(String(64))
+    severity: Mapped[Severity] = mapped_column(_string_enum(Severity))
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text)
+    rule: Mapped[str] = mapped_column(Text)
+    column_name: Mapped[str | None] = mapped_column(Text)
+    rows: Mapped[list] = mapped_column(JSON)  # all of them, numbered as in the file
+    evidence: Mapped[list] = mapped_column(JSON)  # pairs of a label and a value
+    requirement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_requirements.id")
+    )
+
+
+class FindingReviewStatus(str, enum.Enum):
+    NOT_REVIEWED = "not_reviewed"
+    REVIEWED = "reviewed"
+    ACTION_REQUIRED = "action_required"
+    NOT_APPLICABLE = "not_applicable"
+
+
+class FindingReview(Base):
+    """What the researcher thinks of a finding. Apart from it, so it can't alter it."""
+
+    __tablename__ = "finding_reviews"
+
+    finding_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("run_findings.id"), primary_key=True
+    )
+    status: Mapped[FindingReviewStatus] = mapped_column(_string_enum(FindingReviewStatus))
+    reviewed_by: Mapped[str] = mapped_column(String(255))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ActivityType(str, enum.Enum):

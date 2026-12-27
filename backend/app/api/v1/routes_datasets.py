@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Path, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import (
@@ -22,13 +22,12 @@ from app.api.v1.dataset_schemas import (
     MethodologySelection,
     RowPage,
 )
+from app.api.v1.params import MethodologyId, Version
 from app.api.v1.project_schemas import DatasetVersionRef
 from app.api.v1.schemas import OneLine, text_up_to
 from app.dataset.versions import NewDataset
 
 router = APIRouter(prefix="/projects/{project_id}/datasets", tags=["v1 datasets"])
-
-Version = Annotated[int, Path(ge=1, le=2**31 - 1)]
 
 
 @router.get("")
@@ -83,15 +82,10 @@ def get_dataset_overview(
     dataset_id: uuid.UUID,
     version: Version,
     overviews: DatasetOverviewDep,
-    methodology_id: Annotated[str | None, Query(alias="methodologyId")] = None,
+    methodology_id: MethodologyId = None,
 ) -> DatasetOverviewRecord:
-    # The frontend passes on whatever is in the page's address.
-    try:
-        chosen = uuid.UUID(methodology_id) if methodology_id else None
-    except ValueError:
-        chosen = None
     return DatasetOverviewRecord.from_view(
-        overviews.get(project_id, dataset_id, version, methodology_id=chosen)
+        overviews.get(project_id, dataset_id, version, methodology_id=methodology_id)
     )
 
 

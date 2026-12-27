@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.database.models import (
     DatasetMapping,
+    DatasetRun,
+    DatasetVersion,
     Document,
     DocumentCategory,
     DocumentRequirement,
@@ -95,6 +97,9 @@ class VariableMappingService:
     ) -> MethodologyChoice:
         """Without a request, prefer the methodology used last, then the closest match.
 
+        "Used" means that columns of this version were decided with it, or else that the
+        dataset's latest methodology run was made with it.
+
         ``strict`` refuses a methodology that does not apply, instead of taking another.
         """
         documents = self._documents(view)
@@ -115,7 +120,10 @@ class VariableMappingService:
         elif used:
             chosen = max(used, key=lambda option: option.last_used)
         else:  # the newest of those that match equally well
-            chosen = max(options, key=_matches, default=None)
+            run_with = self._last_run_with(view) if options else None
+            chosen = next(
+                (o for o in options if o.methodology.document_id == run_with), None
+            ) or max(options, key=_matches, default=None)
         return MethodologyChoice(
             methodologies=[option.methodology for option in options],
             methodology=chosen and chosen.methodology,
@@ -240,6 +248,19 @@ class VariableMappingService:
             variables,
             link_columns(columns, variables, decided),
             max((decision.decided_at for decision in decisions), default=None),
+        )
+
+    def _last_run_with(self, view: VersionView) -> uuid.UUID | None:
+        """The methodology of the latest run of any version that used one."""
+        return self._session.scalar(
+            select(DatasetRun.document_id)
+            .join(DatasetVersion, DatasetVersion.id == DatasetRun.version_id)
+            .where(
+                DatasetVersion.dataset_id == view.dataset.id,
+                DatasetRun.document_id.is_not(None),
+            )
+            .order_by(DatasetRun.number.desc())
+            .limit(1)
         )
 
     def _decisions(

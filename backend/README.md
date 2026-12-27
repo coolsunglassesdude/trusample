@@ -155,6 +155,8 @@ is never saved, and validation should use it instead of reading files itself.
 
 ## How validation works
 
+This is about the first endpoints. For `/api/v1`, see "Validation runs and findings".
+
 A validation run checks one dataset and records what it found. Registering a dataset
 starts the first run; `POST .../datasets/{dataset_id}/validation-runs` starts another.
 Earlier runs are never changed.
@@ -244,6 +246,12 @@ first endpoints, under `/api/projects`, keep working as before.
 | `datasets.setMapping` | `PUT …/versions/{version}/mappings` |
 | `datasets.confirmSuggestedMappings` | `POST …/versions/{version}/mappings/confirm-suggested` |
 | `datasets.prepareResearchSet` | `POST …/versions/{version}/research-set` |
+| `validation.getSetup` | `GET …/versions/{version}/validation-setup?methodologyId=` |
+| `validation.start`, `listRuns` | `POST`, `GET /projects/{id}/validation-runs` |
+| `validation.getRun` | `GET …/validation-runs/{runId}` |
+| `validation.getResults` | `GET …/validation-runs/{runId}/results` |
+| `validation.getAffectedRows` | `GET /projects/{id}/findings/{findingId}/rows` |
+| `validation.setReviewStatus` | `PUT /projects/{id}/findings/{findingId}/review` |
 
 `app/workspace` works out every count from the stored records when it is asked for.
 
@@ -261,9 +269,10 @@ An upload is a form with `file`, `category` and, unless it is about the whole pr
 - Reading a document again only replaces suggestions that nobody has decided on.
 - A verified version never changes. To correct it, upload a new version.
 - Deleting a document also deletes its original, unless other records use the file. Column
-  decisions made for it and its passages in Research Sets go with it.
+  decisions made for it and its passages in Research Sets go with it. A document that a
+  validation run was made with can't be deleted.
 - These documents are separate from the methodology versions and research items of the
-  first endpoints. Validation runs still use those.
+  first endpoints, and so are their validation runs.
 
 ### Datasets and versions
 
@@ -291,8 +300,9 @@ An upload is a form with `file`, and for a new dataset also `name`, `experimentI
   they are shown, and must never count as confirmed.
 - The same words are suggested, and sharing some words needs review. When names fit equally
   well, nothing is picked: every candidate needs review, or the column stays unmapped.
-- Without a request, the overview uses the methodology used last for the version, then the
-  one that matches most columns, then the newest. Saving never switches to another one.
+- Without a request, the overview uses the methodology used last for the version, then that
+  of the dataset's latest run, then the one that matches most columns, then the newest.
+  Saving never switches to another one.
 - `research_set.py` searches the research context for the column names and the variables
   confirmed for them. It compares words only, and sends nothing to Claude. Passages are
   background for explanations, never a rule.
@@ -300,7 +310,31 @@ An upload is a form with `file`, and for a new dataset also `name`, `experimentI
 - What researchers do is added to `PreparationEntry` and never changed. Use
   `DatasetVersionService.preparing()` for every such change.
 - The first endpoints keep their own decisions (`ColumnMapping`), because those refer to
-  other methodology records. Validation runs still use those.
+  other methodology records.
+
+### Validation runs and findings
+
+`app/checks` validates one version of a dataset. A run is saved at once and done by a
+background job, one check after another. Nothing is sent to Claude.
+
+- `general.py` holds General Data Validation, with the frontend's own rules.
+  `methodology.py` compares the data with the confirmed requirements of one verified
+  document. Increase `RULE_SET_VERSION` when a rule change can change findings.
+- Only columns that a researcher confirmed are used, as they were when the run started.
+  Undecided columns block the methodology checks.
+- If a requirement, a name, a unit or a time column is unclear, the finding is
+  `needs_review` and says why. It never counts as met, and never as an error.
+- A met requirement is an `information` finding.
+- Row numbers are those of the uploaded file, so the first row below the header is usually
+  2. Blank rows and rows above the header count too.
+- Nothing is corrected. "Suggested correction" in the evidence says what could be done.
+- "Related research context" in the evidence names Research Set passages about the same
+  column. It never changes a finding.
+- Findings are saved only when all checks are done, and never change. Reviews are kept
+  apart from them (`FindingReview`).
+- One version has one run at a time. Runs are numbered over all projects.
+- The dashboard and overviews also count the runs of the first endpoints. Only runs of
+  `/api/v1` can be opened there.
 
 ## How background jobs work
 

@@ -109,7 +109,7 @@ class FindingCounts(Schema):
 
 
 class RunSummary(Schema):
-    id: uuid.UUID
+    id: str
     project_id: uuid.UUID
     project_name: str
     experiment_id: uuid.UUID

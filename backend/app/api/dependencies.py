@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.checks.service import DatasetRunService
 from app.config import Settings
 from app.database.repositories import FileRepository, ProjectRepository
 from app.dataset.mapping import MappingService
@@ -199,6 +200,18 @@ def get_dataset_overview_service(
     return DatasetOverviewService(versions, mappings, research_sets)
 
 
+def get_dataset_run_service(
+    request: Request,
+    session: SessionDep,
+    versions: DatasetVersionDep,
+    mappings: VariableMappingDep,
+    research_sets: ResearchSetDep,
+) -> DatasetRunService:
+    return DatasetRunService(
+        session, versions, mappings, research_sets, request.app.state.jobs
+    )
+
+
 def get_document_service(
     request: Request, settings: SettingsDep, session: SessionDep
 ) -> DocumentService:
@@ -227,5 +240,6 @@ ExplanationDep = Annotated[ExplanationService, Depends(get_explanation_service)]
 DatasetOverviewDep = Annotated[
     DatasetOverviewService, Depends(get_dataset_overview_service)
 ]
+DatasetRunDep = Annotated[DatasetRunService, Depends(get_dataset_run_service)]
 DocumentDep = Annotated[DocumentService, Depends(get_document_service)]
 WorkspaceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]

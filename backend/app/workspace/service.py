@@ -3,8 +3,8 @@
 Read-only. Every number is worked out from the stored records when it is asked for, so it
 can't disagree with them.
 
-Validation runs do not refer to documents yet, but to the methodology versions of the first
-endpoints.
+Runs of the first endpoints (``ValidationRun``) are counted too. They refer to methodology
+versions instead of documents.
 """
 
 import uuid
@@ -12,7 +12,6 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from functools import cached_property
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -21,11 +20,14 @@ from app.database.brain_repositories import ExperimentRepository
 from app.database.models import (
     ActivityEvent,
     ActivityType,
+    DatasetRun,
     DatasetVersion,
     Document,
     DocumentCategory,
     DocumentStatus,
     Experiment,
+    FindingReview,
+    FindingReviewStatus,
     MethodologyRequirement,
     MethodologyStatus,
     MethodologyVersion,
@@ -33,8 +35,11 @@ from app.database.models import (
     Project,
     ProjectFile,
     ProjectMember,
+    RunFinding,
     RunStatus,
+    Severity,
     ValidationRun,
+    run_code,
 )
 
 
@@ -67,7 +72,7 @@ class MethodologyRef:
 class UploadView:
     """One version of a dataset."""
 
-    table_id: uuid.UUID | None  # what validation runs refer to
+    table_id: uuid.UUID | None  # what runs of the first endpoints refer to
     dataset_id: uuid.UUID
     project_id: uuid.UUID
     experiment_id: uuid.UUID
@@ -75,11 +80,12 @@ class UploadView:
     version: int
     filename: str
     uploaded_at: datetime
+    version_id: uuid.UUID
 
 
 @dataclass(frozen=True)
 class RunView:
-    id: uuid.UUID
+    id: str
     project_id: uuid.UUID
     project_name: str
     experiment_id: uuid.UUID
@@ -162,8 +168,7 @@ class WorkspaceService:
         dataset_counts = Counter(d.experiment_id for d in records.datasets())
         latest_status: dict[uuid.UUID, RunStatus] = {}
         for run in records.runs:  # newest first
-            experiment_id = records.tables[run.dataset_id].experiment_id
-            latest_status.setdefault(experiment_id, run.status)
+            latest_status.setdefault(run.dataset.experiment_id, run.status)
         return ProjectOverview(
             statistics=records.statistics(),
             experiments=[
@@ -220,6 +225,7 @@ class WorkspaceService:
                 DatasetVersion.version,
                 ProjectFile.original_filename,
                 ProjectFile.uploaded_at,
+                DatasetVersion.id,
             )
             .join(NamedDataset, NamedDataset.id == DatasetVersion.dataset_id)
             .join(ProjectFile, ProjectFile.id == DatasetVersion.file_id)
@@ -230,7 +236,8 @@ class WorkspaceService:
                 DatasetVersion.id,
             )
         ).all()
-        runs = self._session.execute(
+        views = [UploadView(*row) for row in uploads]
+        older_runs = self._session.execute(
             select(
                 ValidationRun.id,
                 ValidationRun.project_id,
@@ -243,8 +250,26 @@ class WorkspaceService:
                 ValidationRun.created_at,
             )
             .where(ValidationRun.project_id.in_(ids))
-            .order_by(ValidationRun.created_at.desc(), ValidationRun.id)
         ).all()
+        tables = {upload.table_id: upload for upload in views}
+        runs = self._runs(ids, views) + [
+            _Run(
+                id=str(run.id),
+                dataset=tables[run.dataset_id],
+                document_id=None,
+                methodology_version_id=run.methodology_version_id,
+                status=run.status,
+                started_at=run.created_at,
+                counts={
+                    "error": run.error_count,
+                    "warning": run.warning_count,
+                    "information": run.information_count,
+                    "needs_review": 0,  # no older check reports this severity
+                },
+                settled=0,
+            )
+            for run in older_runs
+        ]
         experiments = self._session.execute(
             select(Experiment.project_id, func.count())
             .where(Experiment.project_id.in_(ids))
@@ -252,10 +277,63 @@ class WorkspaceService:
         ).all()
         return _Records(
             projects={project.id: project for project in projects},
-            uploads=[UploadView(*row) for row in uploads],
-            runs=runs,
+            uploads=views,
+            runs=sorted(runs, key=lambda run: (run.started_at, run.id), reverse=True),
             experiment_counts=Counter(dict(tuple(row) for row in experiments)),
         )
+
+    def _runs(
+        self, project_ids: Sequence[uuid.UUID], uploads: Sequence[UploadView]
+    ) -> list["_Run"]:
+        rows = self._session.execute(
+            select(
+                DatasetRun.id,
+                DatasetRun.number,
+                DatasetRun.version_id,
+                DatasetRun.document_id,
+                DatasetRun.status,
+                DatasetRun.started_at,
+                DatasetRun.error_count,
+                DatasetRun.warning_count,
+                DatasetRun.information_count,
+                DatasetRun.needs_review_count,
+            ).where(DatasetRun.project_id.in_(project_ids))
+        ).all()
+        settled = dict(
+            tuple(row)
+            for row in self._session.execute(
+                select(RunFinding.run_id, func.count())
+                .join(FindingReview, FindingReview.finding_id == RunFinding.id)
+                .join(DatasetRun, DatasetRun.id == RunFinding.run_id)
+                .where(
+                    DatasetRun.project_id.in_(project_ids),
+                    RunFinding.severity != Severity.INFORMATION,
+                    FindingReview.status.in_(
+                        (FindingReviewStatus.REVIEWED, FindingReviewStatus.NOT_APPLICABLE)
+                    ),
+                )
+                .group_by(RunFinding.run_id)
+            )
+        )
+        versions = {upload.version_id: upload for upload in uploads}
+        return [
+            _Run(
+                id=run_code(run.number),
+                dataset=versions[run.version_id],
+                document_id=run.document_id,
+                methodology_version_id=None,
+                status=run.status,
+                started_at=run.started_at,
+                counts={
+                    "error": run.error_count,
+                    "warning": run.warning_count,
+                    "information": run.information_count,
+                    "needs_review": run.needs_review_count,
+                },
+                settled=settled.get(run.id, 0),
+            )
+            for run in rows
+        ]
 
     def _project_views(self, records: "_Records") -> Sequence[ProjectView]:
         last_events = dict(
@@ -312,28 +390,34 @@ class WorkspaceService:
             for event in events
         ], total or 0
 
-    def _run_views(self, records: "_Records", runs: Sequence) -> Sequence[RunView]:
+    def _run_views(self, records: "_Records", runs: Sequence["_Run"]) -> list[RunView]:
         ids = {run.methodology_version_id for run in runs} - {None}
         versions = self._session.scalars(
             select(MethodologyVersion).where(MethodologyVersion.id.in_(ids))
         ).all()
-        methodology = self._methodology_refs(versions)
+        methodology: dict[uuid.UUID | None, MethodologyRef] = {
+            **self._methodology_refs(versions)
+        }
+        documents = self._session.execute(
+            select(Document, ProjectFile)
+            .join(ProjectFile, ProjectFile.id == Document.file_id)
+            .where(Document.id.in_({run.document_id for run in runs} - {None}))
+        )
+        for document, file in documents:
+            methodology[document.id] = _document_ref(document, file)
         return [
             RunView(
                 id=run.id,
-                project_id=run.project_id,
-                project_name=records.projects[run.project_id].name,
-                experiment_id=records.tables[run.dataset_id].experiment_id,
-                dataset=records.tables[run.dataset_id],
-                methodology=methodology.get(run.methodology_version_id),
+                project_id=run.dataset.project_id,
+                project_name=records.projects[run.dataset.project_id].name,
+                experiment_id=run.dataset.experiment_id,
+                dataset=run.dataset,
+                methodology=methodology.get(
+                    run.document_id or run.methodology_version_id
+                ),
                 status=run.status,
-                started_at=run.created_at,
-                finding_counts={
-                    "error": run.error_count,
-                    "warning": run.warning_count,
-                    "information": run.information_count,
-                    "needs_review": 0,  # no check reports this severity yet
-                }
+                started_at=run.started_at,
+                finding_counts=run.counts
                 if run.status is RunStatus.COMPLETED
                 else None,
             )
@@ -393,13 +477,17 @@ def _methodology_for(
     for wanted in (experiment_id, None):
         for document, file in readable:
             if document.experiment_id == wanted:
-                return MethodologyRef(
-                    document_id=document.id,
-                    filename=file.original_filename,
-                    version=file.version,
-                    verified=document.verified is True,
-                )
+                return _document_ref(document, file)
     return None
+
+
+def _document_ref(document: Document, file: ProjectFile) -> MethodologyRef:
+    return MethodologyRef(
+        document_id=document.id,
+        filename=file.original_filename,
+        version=file.version,
+        verified=document.verified is True,
+    )
 
 
 def _brain(documents: Collection[Document]) -> BrainView:
@@ -417,17 +505,27 @@ def _brain(documents: Collection[Document]) -> BrainView:
 
 
 @dataclass(frozen=True)
+class _Run:
+    """A run of the first endpoints or of /api/v1, without its large columns."""
+
+    id: str
+    dataset: UploadView
+    document_id: uuid.UUID | None
+    methodology_version_id: uuid.UUID | None
+    status: RunStatus
+    started_at: datetime
+    counts: dict[str, int]
+    settled: int  # findings that a researcher marked as reviewed or not applicable
+
+
+@dataclass(frozen=True)
 class _Records:
     """What some projects contain, without the large columns."""
 
     projects: dict[uuid.UUID, Project]
     uploads: Sequence[UploadView]  # newest first
-    runs: Sequence  # rows of ValidationRun columns, newest first
+    runs: Sequence[_Run]  # newest first
     experiment_counts: Counter
-
-    @cached_property
-    def tables(self) -> dict[uuid.UUID | None, UploadView]:
-        return {upload.table_id: upload for upload in self.uploads}
 
     def datasets(self) -> list[UploadView]:
         """The first version of every dataset."""
@@ -435,10 +533,10 @@ class _Records:
 
     def statistics(self) -> Statistics:
         # A newer completed run replaces older ones, so each dataset counts once.
-        latest = {}
+        latest: dict[uuid.UUID, _Run] = {}
         for run in self.runs:
             if run.status is RunStatus.COMPLETED:
-                latest.setdefault(self.tables[run.dataset_id].dataset_id, run)
+                latest.setdefault(run.dataset.dataset_id, run)
         return Statistics(
             projects=len(self.projects),
             experiments=self.experiment_counts.total(),
@@ -446,6 +544,7 @@ class _Records:
             validation_runs=len(self.runs),
             # Information is only worth knowing, so it never counts.
             open_findings=sum(
-                run.error_count + run.warning_count for run in latest.values()
+                sum(run.counts.values()) - run.counts["information"] - run.settled
+                for run in latest.values()
             ),
         )
