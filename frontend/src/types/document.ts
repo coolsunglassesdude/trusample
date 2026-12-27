@@ -1,6 +1,12 @@
 export const DOCUMENT_CATEGORIES = ["methodology", "research_context"] as const;
 export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
 
+/** Accepted file extensions. Research context may also be data. */
+export const DOCUMENT_FORMATS: Record<DocumentCategory, readonly string[]> = {
+  methodology: ["pdf", "docx", "txt"],
+  research_context: ["pdf", "docx", "txt", "csv", "xlsx"],
+};
+
 export const DOCUMENT_STATUSES = ["processing", "processed", "needs_review", "failed"] as const;
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 

@@ -16,7 +16,7 @@ import {
   selectDocumentDetails,
   selectDocuments,
 } from "./queries";
-import { createId, withActivity } from "./records";
+import { createId, requireUpload, withActivity } from "./records";
 
 /** SIMULATED BACKEND. Project Brain documents and methodology review. */
 
@@ -44,6 +44,7 @@ export const mockDocuments: DocumentService = {
   get: (documentId) => simulateRequest(() => selectDocumentDetails(readDatabase(), documentId)),
 
   async upload({ projectId, category, experimentId, file }, onProgress) {
+    requireUpload(file, category);
     await simulateTransfer(onProgress);
     const id = createId("doc");
     await putFile(id, file);

@@ -9,6 +9,8 @@ interface FieldProps {
   label: string;
   error?: string;
   optional?: boolean;
+  /** Guidance shown until an error takes its place. */
+  hint?: string;
   /** Receives the ids that connect the control to its label and error. */
   children: (control: {
     id: string;
@@ -17,9 +19,9 @@ interface FieldProps {
   }) => ReactNode;
 }
 
-export function Field({ label, error, optional, children }: FieldProps) {
+export function Field({ label, error, optional, hint, children }: FieldProps) {
   const id = useId();
-  const errorId = `${id}-error`;
+  const messageId = `${id}-message`;
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-[13px] font-semibold">
@@ -29,11 +31,14 @@ export function Field({ label, error, optional, children }: FieldProps) {
       {children({
         id,
         "aria-invalid": error ? true : undefined,
-        "aria-describedby": error ? errorId : undefined,
+        "aria-describedby": error || hint ? messageId : undefined,
       })}
-      {error && (
-        <p id={errorId} className="mt-1.5 text-[13px] text-error">
-          {error}
+      {(error || hint) && (
+        <p
+          id={messageId}
+          className={cn("mt-1.5 text-[13px]", error ? "text-error" : "text-muted")}
+        >
+          {error ?? hint}
         </p>
       )}
     </div>

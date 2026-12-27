@@ -3,6 +3,7 @@
 import { ArrowLeft, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { Logo } from "@/components/shared/logo";
 import { Skeleton } from "@/components/shared/states";
 import {
   datasetHref,
@@ -33,14 +34,11 @@ export function Sidebar({ collapsed = false, onNavigate }: SidebarProps) {
         onClick={onNavigate}
         aria-label="TruSample dashboard"
         className={cn(
-          "flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-4",
+          "flex h-14 shrink-0 items-center border-b border-line px-4",
           collapsed && "justify-center px-0",
         )}
       >
-        <LogoMark />
-        {!collapsed && (
-          <span className="text-[17px] font-extrabold tracking-tight text-brand">TruSample</span>
-        )}
+        <Logo symbolOnly={collapsed} className={collapsed ? "h-9" : "h-8"} />
       </Link>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {projectId ? (
@@ -191,22 +189,5 @@ function NavLink({
         {!collapsed && label}
       </Link>
     </li>
-  );
-}
-
-function LogoMark() {
-  return (
-    <svg aria-hidden viewBox="0 0 32 32" className="size-7 shrink-0">
-      <rect width="32" height="32" rx="8" className="fill-brand" />
-      <path
-        d="M8.5 17.2l4.8 4.6L23.5 11"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="9.5" cy="10" r="1.8" className="fill-brand-soft" />
-    </svg>
   );
 }

@@ -1,5 +1,7 @@
-import type { ExperimentInput, ProjectInput } from "@/types";
+import { type ExperimentInput, PROJECT_STATUSES, type ProjectInput } from "@/types";
 import type { Services } from "../contracts";
+import { ServiceError } from "../errors";
+import { mockAuth } from "./auth";
 import { createEmptyDatabase, readDatabase, writeDatabase } from "./database";
 import { mockDatasets } from "./datasets";
 import { mockDocuments } from "./documents";
@@ -24,10 +26,15 @@ import { mockValidation } from "./validation";
 /** SIMULATED BACKEND. Implements `Services` in the browser until FastAPI is connected. */
 
 function cleanProject(input: ProjectInput): ProjectInput {
+  if (!PROJECT_STATUSES.includes(input.status)) {
+    throw new ServiceError("invalid", "Choose Active, Paused or Completed as the status.");
+  }
   return { ...input, name: requireName(input.name), description: input.description.trim() };
 }
 
 export const mockServices: Services = {
+  auth: mockAuth,
+
   dashboard: {
     getOverview: () =>
       simulateRequest(() => {

@@ -7,8 +7,6 @@ import { Card, Section } from "@/components/shared/card";
 import { RadioCards, type RadioCardOption } from "@/components/shared/radio-cards";
 import { UploadArea } from "@/components/shared/upload-area";
 
-export const DATASET_EXTENSIONS = ["csv", "xlsx"];
-
 type Method = "local" | "folder" | "cloud";
 
 const methods: RadioCardOption<Method>[] = [
@@ -49,7 +47,7 @@ export function UploadMethods({ onFiles }: { onFiles: (files: File[]) => void })
           <UploadArea
             key={method}
             label={method === "folder" ? "Upload a folder of datasets" : "Upload datasets"}
-            extensions={DATASET_EXTENSIONS}
+            kind="dataset"
             hint="A workbook is registered as one dataset."
             folder={method === "folder"}
             onFiles={onFiles}

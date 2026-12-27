@@ -1,6 +1,7 @@
 import type { DocumentCategory, MethodologyRef } from "./document";
 
-export type DatasetFormat = "csv" | "xlsx";
+export const DATASET_FORMATS = ["csv", "xlsx"] as const;
+export type DatasetFormat = (typeof DATASET_FORMATS)[number];
 
 export type DatasetStatus = "processing" | "processed" | "failed";
 

@@ -40,6 +40,7 @@ import type {
  * These are frontend interfaces, not API endpoints: see docs/backend-integration.md.
  */
 export interface Services {
+  auth: AuthService;
   dashboard: DashboardService;
   projects: ProjectService;
   documents: DocumentService;
@@ -50,11 +51,37 @@ export interface Services {
   activity: ActivityService;
 }
 
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+export interface Registration extends Credentials {
+  name: string;
+}
+
+/**
+ * Accounts. Each call resolves only after the backend confirms it. How a session is kept, and how
+ * emailed links are confirmed, is not decided yet: see docs/backend-integration.md.
+ */
+export interface AuthService {
+  /** False while no backend handles accounts. The screens then say so up front. */
+  readonly available: boolean;
+  signIn(credentials: Credentials): Promise<void>;
+  /** Creates the account and sends the verification email. */
+  signUp(registration: Registration): Promise<void>;
+  /** Must not reveal whether the address has an account. */
+  requestPasswordReset(email: string): Promise<void>;
+  /** Must not reveal whether the address has an account. */
+  resendVerification(email: string): Promise<void>;
+}
+
 export interface DashboardOverview {
   statistics: {
     projects: number;
     datasets: number;
     validationRuns: number;
+    /** Same rule as `ProjectStatistics.openFindings`, over all projects. */
     issuesRequiringReview: number;
   };
   recentProjects: ProjectSummary[];

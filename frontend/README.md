@@ -26,11 +26,18 @@ first-time experience, or make requests fail to check error states.
 Validation works on the sample datasets only. CSV files you upload can be inspected and mapped, but
 checking them needs the Python backend.
 
+## Accounts
+
+`/sign-in`, `/sign-up`, `/forgot-password` and `/verify-email` are screens only. Authentication is
+not operational: no request succeeds and nothing typed there is saved or sent. The app itself opens
+without signing in.
+
 ## Structure
 
 ```text
 src/
-  app/          Routes. Pages stay thin and render a screen component
+  app/          Routes: (app) holds the product, (auth) the account screens
+  assets/       Logo files, cropped from the original without other changes
   components/   shared/ holds the design system; other folders follow the product areas
   hooks/        Data loading, form submission, URL filters, stored preferences
   navigation/   Route builders and sidebar items

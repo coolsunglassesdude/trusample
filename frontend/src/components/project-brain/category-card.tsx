@@ -14,19 +14,17 @@ import { DocumentRow } from "./document-row";
 
 const categories: Record<
   DocumentCategory,
-  { description: string; examples: string; rule: string; extensions: string[] }
+  { description: string; examples: string; rule: string }
 > = {
   methodology: {
     description: "Protocols and plans that define how the experiment should have been run.",
     examples: "Sampling plans, measurement procedures, instrument specifications",
     rule: "Requirements become validation rules only after you verify them.",
-    extensions: ["pdf", "docx", "txt"],
   },
   research_context: {
     description: "Background material that helps explain findings.",
     examples: "Published papers, literature reviews, research notes",
     rule: "Supports explanations only. It never becomes a validation rule.",
-    extensions: ["pdf", "docx", "txt", "csv", "xlsx"],
   },
 };
 
@@ -94,7 +92,7 @@ export function DocumentCategoryCard({
           </Field>
           <UploadArea
             label={`Upload to ${title}`}
-            extensions={details.extensions}
+            kind={category}
             onFiles={(files) =>
               queue.add(files.map((file) => ({ file, input: experimentId || null })))
             }

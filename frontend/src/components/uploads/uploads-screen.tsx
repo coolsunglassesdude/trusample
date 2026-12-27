@@ -27,7 +27,7 @@ import { pluralize } from "@/utils/format";
 import { datasetStatusLabels } from "@/utils/labels";
 import { DatasetTable } from "./dataset-table";
 import { NEW_DATASET, type StagedDataset, StagedFiles, stageFile } from "./staged-files";
-import { DATASET_EXTENSIONS, UploadMethods } from "./upload-methods";
+import { UploadMethods } from "./upload-methods";
 
 export function UploadsScreen({ projectId }: { projectId: string }) {
   const { project } = useCurrentProject();
@@ -109,7 +109,7 @@ function UploadsContent({
   const hasExperiments = experiments.length > 0;
 
   function addFiles(files: File[], target = NEW_DATASET) {
-    const result = checkFiles(files, DATASET_EXTENSIONS);
+    const result = checkFiles(files, "dataset");
     setRejected(result.rejected);
     if (result.accepted.length === 0) return;
     // With one experiment there is nothing to choose.
@@ -163,14 +163,14 @@ function UploadsContent({
       <FileInput
         ref={datasetPicker}
         label="Choose dataset files"
-        extensions={DATASET_EXTENSIONS}
+        kind="dataset"
         multiple
         onFiles={(files) => addFiles(files)}
       />
       <FileInput
         ref={versionPicker}
         label="Choose a file for the new version"
-        extensions={DATASET_EXTENSIONS}
+        kind="dataset"
         onFiles={(files) => addFiles(files, versionTarget.current)}
       />
 

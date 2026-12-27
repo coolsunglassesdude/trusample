@@ -11,11 +11,12 @@ backend needs to supply. It lists capabilities, not endpoints: no API routes hav
 4. Delete `src/services/mock/` and `src/components/demo/`, and remove `SampleDataButton` from
    `src/components/layout/app-shell.tsx`.
 
-## Capabilities needed (Screens 1 to 9)
+## Capabilities needed (Screens 1 to 9 and accounts)
 
 | Capability | Contract | Notes |
 | --- | --- | --- |
-| Dashboard overview | `dashboard.getOverview` | Totals, recent projects, activity and runs |
+| Accounts | `auth.*` | Not operational yet; see "Accounts" below |
+| Dashboard overview | `dashboard.getOverview` | Totals, recent projects, activity and runs. `issuesRequiringReview` follows the issue rule below |
 | List projects | `projects.list` | Includes counts and last activity; filtered in the browser |
 | Read a project | `projects.get` | Must report a missing project as `not_found` |
 | Project overview | `projects.getOverview` | Statistics, experiments, Project Brain status, uploads, runs |
@@ -69,20 +70,57 @@ use `XMLHttpRequest` for the two upload calls.
 - It never invents requirements for an uploaded document or passages for an uploaded paper.
 - Google Drive and OneDrive are not simulated.
 
+## Upload rules
+
+| Upload | Accepted types |
+| --- | --- |
+| Datasets | CSV, XLSX |
+| Methodology | PDF, DOCX, TXT |
+| Research context | PDF, DOCX, TXT, CSV, XLSX |
+
+Every file must hold at least 1 byte and at most 50 MB, counted as 50 x 1024 x 1024 = 52,428,800
+bytes. Unsupported types, empty files and larger files are refused with a reason. `findFileProblem`
+in `src/utils/files.ts` holds the rules. The upload controls and the simulated services both call
+it, so a direct service call is refused too. The backend must enforce the same rules itself, and
+should also check that the content matches the extension, which the frontend does not do.
+
+## Accounts
+
+The Sign In, Sign Up, Forgot Password and Email Verification screens exist, but **authentication is
+not operational**. `src/services/mock/auth.ts` refuses every request, keeps nothing and sends no
+email. The nine app screens stay open to everyone and do not link to the account screens.
+
+To connect it, implement `AuthService` and set `available` to `true`. The notice on the account
+screens then disappears.
+
+Still to build with the backend:
+
+- **`/reset-password`**: the page behind the link in the password-reset email, where a new password
+  is chosen. Until it exists, a reset cannot be completed.
+- Confirming the link in the verification email. Verification uses a link, not a code.
+- Sessions, sign-out, protecting the app screens, and a link to `/sign-in` when a request fails
+  with `unauthenticated`.
+- The final password rule. The frontend asks for at least 8 characters for now.
+
+## Decided
+
+| Question | Decision |
+| --- | --- |
+| Which project statuses exist? | Active (work is under way), Paused (on hold, expected to continue), Completed (work has ended). A status only informs and never locks a project |
+| What counts as an open finding or an issue requiring review? | Errors, warnings and needs-review findings in the latest completed run of each dataset, unless marked Reviewed or Not applicable. Information findings never count, but stay visible in the results |
+| Which files are accepted, and how large? | See "Upload rules" |
+| Can reports be deleted? | No. Every version is kept, including failed ones |
+| Is sign-in part of the MVP? | Only the screens. See "Accounts" |
+
 ## Decisions to confirm
 
 The blueprint leaves these open. Each has a working assumption in the frontend.
 
 | Question | Current assumption |
 | --- | --- |
-| Which project statuses exist? | Active, Paused, Completed |
 | Which research categories exist? | Fixed list in `src/types/project.ts` |
 | How is an experiment created? | "Add Experiment" on the project workspace |
-| What counts as an open finding or an issue requiring review? | Errors, warnings and needs-review findings in the latest completed run of each dataset, unless marked Reviewed or Not applicable |
 | When does Project Brain need review? | Any document failed processing or has unverified requirements |
-| Is sign-in part of the MVP? | No. The app opens on the Dashboard |
-| Which document formats are accepted? | Methodology: PDF, DOCX, TXT. Research context: also CSV, XLSX |
-| How large can a file be? | 50 MB, set in `src/utils/files.ts` |
 | What happens when a file with the same name is uploaded again? | Same category and experiment: a new document version. Datasets: the researcher chooses |
 | Can a researcher add requirements by hand? | Yes, while the document awaits review |
 | Can verified methodology change? | No. Upload a new version |
@@ -101,5 +139,4 @@ The blueprint leaves these open. Each has a working assumption in the frontend.
 | Which feedback counts as needing further investigation? | The newest feedback for the finding, on any version |
 | Which explanations does a report include? | The newest version of each. Findings without one are left out of the AI part and counted |
 | Do reports carry the researcher's review? | Yes, as it was when the report was generated |
-| Can reports be deleted? | No. Every version is kept, including failed ones |
 | Can feedback be changed? | Yes. It replaces the earlier feedback on that version |

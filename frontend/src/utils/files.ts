@@ -1,5 +1,16 @@
-/** Working limit until the backend defines one. See docs/backend-integration.md. */
+import { DATASET_FORMATS, DOCUMENT_FORMATS, type DocumentCategory } from "@/types";
+
+/** The size limit of every upload. A file of exactly this size is accepted. */
 export const MAX_FILE_MB = 50;
+export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+
+export type UploadKind = "dataset" | DocumentCategory;
+
+/** The accepted extensions of each kind of upload. Nothing else in the app lists them. */
+export const uploadFormats: Record<UploadKind, readonly string[]> = {
+  dataset: DATASET_FORMATS,
+  ...DOCUMENT_FORMATS,
+};
 
 export interface RejectedFile {
   filename: string;
@@ -11,16 +22,27 @@ export function fileExtension(filename: string): string {
   return dot > 0 ? filename.slice(dot + 1).toLowerCase() : "";
 }
 
+/**
+ * Why a file cannot be uploaded, or null when it can. The upload controls and the simulated
+ * services both call this, so they cannot disagree. A real backend must check again.
+ */
+export function findFileProblem(file: File, kind: UploadKind): string | null {
+  const formats = uploadFormats[kind];
+  if (!formats.includes(fileExtension(file.name))) {
+    const names = formats.map((format) => format.toUpperCase());
+    return `This file type is not supported. Use ${names.slice(0, -1).join(", ")} or ${names.at(-1)}.`;
+  }
+  if (file.size === 0) return "The file is empty.";
+  if (file.size > MAX_FILE_BYTES) return `The file is larger than the ${MAX_FILE_MB} MB limit.`;
+  return null;
+}
+
 /** Sorts chosen files into those that can be uploaded and those that cannot, with a reason. */
-export function checkFiles(files: File[], extensions: readonly string[]) {
+export function checkFiles(files: File[], kind: UploadKind) {
   const accepted: File[] = [];
   const rejected: RejectedFile[] = [];
   for (const file of files) {
-    let reason: string | null = null;
-    if (!extensions.includes(fileExtension(file.name))) reason = "this file type is not supported";
-    else if (file.size === 0) reason = "the file is empty";
-    else if (file.size > MAX_FILE_MB * 1024 * 1024) reason = `larger than ${MAX_FILE_MB} MB`;
-
+    const reason = findFileProblem(file, kind);
     if (reason) rejected.push({ filename: file.name, reason });
     else accepted.push(file);
   }

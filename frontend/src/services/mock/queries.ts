@@ -87,7 +87,8 @@ export function toMethodologyRef(document: DocumentRecord | undefined): Methodol
 }
 
 /**
- * Problems the researcher has not reviews yet. A newer completed run supersedes older ones, so
+ * Problems the researcher has not dealt with yet. Information findings report that something is
+ * as expected or worth knowing, so they never count. A newer completed run supersedes older ones, so
  * each dataset counts once.
  */
 function countOpenFindings(db: MockDatabase, runs: RunRecord[]): number {

@@ -1,6 +1,10 @@
 import type { MethodologyRef } from "./document";
 import type { RunStatus } from "./validation";
 
+/**
+ * Active: work is under way. Paused: on hold, expected to continue. Completed: work has ended.
+ * A status only informs. It never locks a project or hides its data.
+ */
 export const PROJECT_STATUSES = ["active", "paused", "completed"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
@@ -39,7 +43,10 @@ export interface ProjectStatistics {
   experiments: number;
   datasets: number;
   validationRuns: number;
-  /** Unresolved findings in the latest completed run of each dataset. */
+  /**
+   * Findings that still need the researcher: errors, warnings and needs-review findings in the
+   * latest completed run of each dataset. Information findings never count.
+   */
   openFindings: number;
 }
 

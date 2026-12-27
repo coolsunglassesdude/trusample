@@ -1,4 +1,5 @@
 import type { Dataset, DatasetFormat } from "@/types";
+import { fileExtension } from "@/utils/files";
 import type { DatasetSelection, DatasetService, DatasetTarget } from "../contracts";
 import { ServiceError } from "../errors";
 import { type MappingRecord, type MockDatabase, readDatabase, writeDatabase } from "./database";
@@ -7,18 +8,12 @@ import { simulateRequest, simulateTransfer } from "./network";
 import { buildOverview, loadWorkingCopy, requireVersion, type WorkingCopy } from "./preparation";
 import { processingDeadline } from "./processing";
 import { requireProject, selectDatasetVersions } from "./queries";
-import { createId, requireName, withActivity } from "./records";
+import { createId, requireName, requireUpload, withActivity } from "./records";
 import { retrievePassages } from "./sample-passages";
 import { createSampleTable } from "./sample-tables";
 import { toCsv } from "./table";
 
 /** SIMULATED BACKEND. Dataset registration, versions and preparation. */
-
-function toFormat(filename: string): DatasetFormat {
-  const extension = filename.split(".").pop()?.toLowerCase();
-  if (extension === "csv" || extension === "xlsx") return extension;
-  throw new ServiceError("invalid", "Only CSV and XLSX files can be registered.");
-}
 
 function resolveDataset(db: MockDatabase, projectId: string, target: DatasetTarget): Dataset {
   const datasets = db.datasets.filter((item) => item.projectId === projectId);
@@ -97,7 +92,7 @@ export const mockDatasets: DatasetService = {
     }),
 
   async register({ projectId, target, file }, onProgress) {
-    const format = toFormat(file.name);
+    requireUpload(file, "dataset");
     await simulateTransfer(onProgress);
     // Store the file before reading records, so nothing changes between read and write.
     const fileKey = createId("file");
@@ -118,7 +113,8 @@ export const mockDatasets: DatasetService = {
           datasetId: dataset.id,
           version,
           filename: file.name,
-          format,
+          // The upload check allows no other extensions.
+          format: fileExtension(file.name) as DatasetFormat,
           sizeBytes: file.size,
           uploadedAt: now,
           status: "processing",

@@ -3,21 +3,27 @@
 import { FileUp } from "lucide-react";
 import { type DragEvent, type Ref, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/utils/cn";
-import { checkFiles, MAX_FILE_MB, type RejectedFile } from "@/utils/files";
+import {
+  checkFiles,
+  MAX_FILE_MB,
+  type RejectedFile,
+  uploadFormats,
+  type UploadKind,
+} from "@/utils/files";
 import { Button } from "./button";
 import { InlineError } from "./states";
 
 interface FileInputProps {
   ref: Ref<HTMLInputElement>;
   label: string;
-  extensions: readonly string[];
+  kind: UploadKind;
   multiple?: boolean;
   folder?: boolean;
   onFiles: (files: File[]) => void;
 }
 
 /** Hidden picker. Open it from a real button with `ref.current?.click()`. */
-export function FileInput({ ref, label, extensions, multiple, folder, onFiles }: FileInputProps) {
+export function FileInput({ ref, label, kind, multiple, folder, onFiles }: FileInputProps) {
   return (
     <input
       ref={ref}
@@ -27,7 +33,7 @@ export function FileInput({ ref, label, extensions, multiple, folder, onFiles }:
       className="hidden"
       multiple={multiple || folder}
       webkitdirectory={folder ? "" : undefined}
-      accept={folder ? undefined : extensions.map((extension) => `.${extension}`).join(",")}
+      accept={folder ? undefined : uploadFormats[kind].map((format) => `.${format}`).join(",")}
       onChange={(event) => {
         const files = [...(event.target.files ?? [])];
         // Clearing lets the same file be chosen again.
@@ -54,13 +60,13 @@ function useIgnoreStrayDrops() {
 interface UploadAreaProps {
   /** Names the area for screen readers, such as "Upload methodology documents". */
   label: string;
-  extensions: readonly string[];
+  kind: UploadKind;
   hint?: string;
   folder?: boolean;
   onFiles: (files: File[]) => void;
 }
 
-export function UploadArea({ label, extensions, hint, folder, onFiles }: UploadAreaProps) {
+export function UploadArea({ label, kind, hint, folder, onFiles }: UploadAreaProps) {
   const input = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const [dragging, setDragging] = useState(false);
@@ -68,7 +74,7 @@ export function UploadArea({ label, extensions, hint, folder, onFiles }: UploadA
   useIgnoreStrayDrops();
 
   function receive(files: File[]) {
-    const result = checkFiles(files, extensions);
+    const result = checkFiles(files, kind);
     setRejected(result.rejected);
     if (result.accepted.length > 0) onFiles(result.accepted);
   }
@@ -79,7 +85,7 @@ export function UploadArea({ label, extensions, hint, folder, onFiles }: UploadA
     receive([...event.dataTransfer.files]);
   }
 
-  const formats = extensions.map((extension) => extension.toUpperCase()).join(", ");
+  const formats = uploadFormats[kind].map((format) => format.toUpperCase()).join(", ");
 
   return (
     <div role="group" aria-label={label} className="space-y-3">
@@ -115,7 +121,7 @@ export function UploadArea({ label, extensions, hint, folder, onFiles }: UploadA
         <FileInput
           ref={input}
           label={label}
-          extensions={extensions}
+          kind={kind}
           multiple
           folder={folder}
           onFiles={receive}

@@ -17,6 +17,10 @@ export const routes = {
   dashboard: "/dashboard",
   projects: "/projects",
   activity: "/activity",
+  signIn: "/sign-in",
+  signUp: "/sign-up",
+  forgotPassword: "/forgot-password",
+  verifyEmail: "/verify-email",
   project: (projectId: string) => `/projects/${projectId}`,
   projectActivity: (projectId: string) => `/activity?project=${encodeURIComponent(projectId)}`,
 };

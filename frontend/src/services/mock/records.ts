@@ -1,4 +1,5 @@
 import type { ActivityType } from "@/types";
+import { findFileProblem, type UploadKind } from "@/utils/files";
 import { ServiceError } from "../errors";
 import type { MockDatabase } from "./database";
 
@@ -12,6 +13,12 @@ export function requireName(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) throw new ServiceError("invalid", "Enter a name.");
   return trimmed;
+}
+
+/** Runs before anything is stored, so a call that skips the upload controls is refused too. */
+export function requireUpload(file: File, kind: UploadKind): void {
+  const problem = findFileProblem(file, kind);
+  if (problem) throw new ServiceError("invalid", problem);
 }
 
 export function withActivity(
