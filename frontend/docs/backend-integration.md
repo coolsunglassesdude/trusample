@@ -122,7 +122,8 @@ app screens in it. It stays simulated and is the only place with sample data.
 - `/demo/exit` ends the demo and deletes its data. Opening an account screen ends it too.
 - The guided walkthrough (`src/components/demo/walkthrough.tsx`) follows the sample dataset "Pot
   Biomass Harvest" through the normal screens. It reads progress through `services` and never acts
-  for the visitor. `data-tour` attributes on a few controls only mark what it outlines.
+  for the visitor. The Dashboard and Data Upload steps only introduce their screens, so they have no
+  progress to read. `data-tour` attributes on a few controls only mark what it outlines.
 
 The demo sends no requests to the backend, so it needs no session. If the app screens are ever closed
 to visitors without one, let a tab in Demo Mode through. The server cannot see the mode, because it is

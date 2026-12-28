@@ -53,7 +53,7 @@ export function Walkthrough() {
         text={
           finished
             ? "This is how a dataset gets from its methodology to a PDF report. Everything stays open for you to explore."
-            : `Follow one sample dataset from its methodology to a PDF report, in ${steps.length} steps.`
+            : `Start at the Dashboard, then follow one sample dataset from its methodology to a PDF report, in ${steps.length} steps.`
         }
       />
       <div className="flex flex-wrap items-center gap-2">
@@ -143,8 +143,11 @@ interface CurrentStepProps {
 function CurrentStep({ number, onMove, onHide }: CurrentStepProps) {
   const router = useRouter();
   const step = steps[number - 1];
-  const progress = useResource(`walkthrough:${number}`, step.load);
+  const progress = useResource(step.load ? `walkthrough:${number}` : null, async () =>
+    step.load?.(),
+  );
   const status = progress.data?.status ?? "todo";
+  const canContinue = status === "done" || !step.load;
   const runId = progress.data?.runId;
   const href = step.href(runId);
   const target = progress.data?.target ?? step.target;
@@ -200,7 +203,7 @@ function CurrentStep({ number, onMove, onHide }: CurrentStepProps) {
             <span
               key={title}
               className={cn(
-                "h-1.5 w-5 rounded-full",
+                "h-1.5 w-5 rounded-full max-sm:w-3",
                 index < number - (status === "done" ? 0 : 1) ? "bg-brand-accent" : "bg-line",
               )}
             />
@@ -213,19 +216,20 @@ function CurrentStep({ number, onMove, onHide }: CurrentStepProps) {
             Back
           </Button>
         )}
-        {status !== "done" && !step.required && (
+        {!canContinue && !step.required && (
           <Button size="sm" variant="ghost" onClick={() => onMove(number + 1, runId)}>
             Skip
           </Button>
         )}
-        {status === "done" ? (
+        {status !== "done" && (
+          <Button size="sm" onClick={show}>
+            Show me
+          </Button>
+        )}
+        {canContinue && (
           <Button size="sm" variant="primary" onClick={() => onMove(number + 1, runId)}>
             {number === steps.length ? "Finish" : "Next step"}
             <ArrowRight aria-hidden className="size-4" />
-          </Button>
-        ) : (
-          <Button size="sm" onClick={show}>
-            Show me
           </Button>
         )}
         <IconButton label="Hide walkthrough" onClick={onHide} className="size-8 max-sm:ml-auto">
