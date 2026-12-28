@@ -69,9 +69,13 @@ def remove_document(
 
 @router.post("/{document_id}/reprocess")
 def reprocess_document(
-    project_id: OwnProject, document_id: uuid.UUID, documents: DocumentDep
+    project_id: OwnProject,
+    document_id: uuid.UUID,
+    user_id: CurrentUserId,
+    documents: DocumentDep,
 ) -> DocumentDetails:
-    return DocumentDetails.from_view(documents.reprocess(project_id, document_id))
+    view = documents.reprocess(project_id, document_id, user_id=user_id)
+    return DocumentDetails.from_view(view)
 
 
 @router.get("/{document_id}/original")

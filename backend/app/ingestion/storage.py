@@ -23,7 +23,10 @@ class OriginalStorage(Protocol):
         """Store the exact bytes. Must fail if ``key`` already exists."""
 
     def open(self, key: str) -> BinaryIO:
-        """Open an original for reading only."""
+        """Open an original for reading only.
+
+        It must be a real file, because it is handed over to another process.
+        """
 
     def discard(self, key: str) -> None:
         """Undo a save whose database record could not be created."""

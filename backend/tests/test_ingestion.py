@@ -69,7 +69,7 @@ def test_unexpected_parser_crash_marks_failed_without_details(env, monkeypatch):
     def crash(_stream):
         raise RuntimeError("cell value 12.5")
 
-    monkeypatch.setattr(service_module, "PARSERS", {"csv": crash})
+    monkeypatch.setitem(service_module.PARSERS, "csv", crash)
     record = ingest(env, drive_file("drive-1"))
     assert record.processing_status is ProcessingStatus.FAILED
     assert "12.5" not in record.processing_error

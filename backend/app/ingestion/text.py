@@ -13,6 +13,16 @@ _CHUNK = 1024 * 1024
 _BINARY_CHARS = re.compile(r"[\x00-\x08\x0e-\x19\x1b-\x1f]")
 
 
+class _TextReader(io.TextIOWrapper):
+    """Leaves the stream open, because whoever opened it may read it again."""
+
+    def close(self) -> None:
+        try:
+            self.detach()
+        except ValueError:  # already done
+            pass
+
+
 def detect_encoding(stream: BinaryIO) -> str | None:
     """Return the encoding that decodes the whole stream, or None if not text.
 
@@ -33,7 +43,7 @@ def open_text(stream: BinaryIO) -> tuple[io.TextIOWrapper, str]:
     if encoding is None:
         raise ParseError("The text encoding could not be recognised.")
     stream.seek(0)
-    return io.TextIOWrapper(stream, encoding=encoding, newline=""), encoding
+    return _TextReader(stream, encoding=encoding, newline=""), encoding
 
 
 def _decodes(stream: BinaryIO, encoding: str) -> bool:

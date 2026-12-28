@@ -5,6 +5,7 @@ job. The original is only ever read, and no version replaces another.
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -269,7 +270,10 @@ class DatasetVersionService:
             )
             self._session.add(version)
             self._jobs.add(
-                self._session, PROCESS_VERSION, {"version_id": str(version.id)}
+                self._session,
+                PROCESS_VERSION,
+                {"version_id": str(version.id)},
+                user_id=user_id,
             )
             record_activity(
                 self._session,
@@ -335,26 +339,32 @@ class DatasetVersionService:
         if version is None or version.status is not DatasetStatus.PROCESSING:
             return
         file = self._session.get_one(ProjectFile, version.file_id)
+        # It is read twice, but the time limit is for both together.
+        end = time.monotonic() + self._settings.max_file_processing_seconds
         if file.processing_status is not ProcessingStatus.COMPLETED:
             self._ingestion.process(file)
         try:
             if file.processing_status is not ProcessingStatus.COMPLETED:
                 raise InvalidError("file_unreadable", file.processing_error or "")
-            self._read(version, file)
+            self._read(version, file, seconds=end - time.monotonic())
         except BrainError as error:
             self._session.rollback()
             with self._saving():
                 self.mark_failed(version_id, error.message)
 
-    def _read(self, version: DatasetVersion, file: ProjectFile) -> None:
+    def _read(
+        self, version: DatasetVersion, file: ProjectFile, *, seconds: float
+    ) -> None:
         """Find and describe the table, and save both or neither."""
         # Datasets from before versions existed already have a table.
         table = version.table_id and self._session.get_one(Dataset, version.table_id)
-        if table:
-            sheet_name, header_row = table.sheet_name, table.header_row
-        else:
-            sheet_name, header_row = self._tables.locate(file)
-        inspection, profile = self._tables.describe(file, sheet_name, header_row)
+        described = self._tables.describe(
+            file,
+            table.sheet_name if table else None,
+            table.header_row if table else None,
+            seconds=seconds,
+        )
+        profile = described.profile
         with self._saving():
             if not table:
                 if not profile.row_count:
@@ -366,10 +376,10 @@ class DatasetVersionService:
                     experiment_id=dataset.experiment_id,
                     file_id=file.id,
                     file_version=file.version,
-                    sheet_name=sheet_name,
-                    header_row=header_row,
+                    sheet_name=described.sheet_name,
+                    header_row=described.header_row,
                     replaces_dataset_id=self._names.previous_table(version),
-                    inspection=inspection.model_dump(mode="json"),
+                    inspection=described.inspection.model_dump(mode="json"),
                     created_by=file.uploaded_by,
                 )
                 self._session.add(table)
@@ -428,4 +438,4 @@ def register_dataset_jobs(
         version_id = uuid.UUID(payload["version_id"])
         service(session).mark_failed(version_id, failure.message)
 
-    jobs.register(PROCESS_VERSION, JobKind(run, on_failure))
+    jobs.register(PROCESS_VERSION, JobKind(run, on_failure, lane="files"))

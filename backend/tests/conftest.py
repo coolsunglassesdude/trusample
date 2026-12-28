@@ -1,4 +1,5 @@
 import io
+import json
 import uuid
 from types import SimpleNamespace
 
@@ -9,10 +10,28 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.database.models import Base, Project, ProjectFile, ProjectMember
+from app.ingestion import isolation, reader
 from app.main import create_app
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV = b"plant_id,height_cm\r\nP1,12.5\r\nP2,\r\n"
+
+
+def read_here(stream, request):
+    """What the separate process does, without starting one."""
+    request = json.loads(json.dumps(request))
+    return json.loads(json.dumps(reader.answer(stream, request)))
+
+
+@pytest.fixture(autouse=True)
+def quick_reading(request):
+    """Starting a process for every file would take minutes. See test_isolation.py."""
+    if request.node.get_closest_marker("real_process"):
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(isolation, "_run", read_here)
+        yield
 
 
 @pytest.fixture
@@ -28,7 +47,9 @@ def make_env(tmp_path):
             **{
                 "database_url": f"sqlite:///{(root / 'test.db').as_posix()}",
                 "storage_dir": root / "originals",
+                "environment": "development",
                 "auth_mode": "dev_header",
+                "legacy_api_enabled": True,
                 **overrides,
             },
         )

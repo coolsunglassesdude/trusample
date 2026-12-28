@@ -20,15 +20,15 @@ from app.database.models import Dataset, DatasetStatus, DatasetVersion, ProjectF
 from app.database.repositories import FileRepository
 from app.dataset.display import Displayed, displayable, is_shortened
 from app.dataset.inspection import Inspection
-from app.dataset.profile import TableProfile, profile_table
+from app.dataset.profile import TableProfile
 from app.dataset.reading import (
     DATASET_FILE_TYPES,
     Table,
     is_blank,
-    locate_table,
     open_table,
 )
 from app.ingestion.errors import ParseError
+from app.ingestion.isolation import read_apart
 from app.ingestion.storage import OriginalStorage
 from app.project_brain.errors import BrainError, InvalidError, NotFoundError
 from app.project_brain.transactions import transaction
@@ -45,6 +45,14 @@ class DatasetView:
 
 
 @dataclass(frozen=True)
+class DescribedTable:
+    sheet_name: str | None
+    header_row: int
+    inspection: Inspection
+    profile: TableProfile
+
+
+@dataclass(frozen=True)
 class Preview:
     columns: list[str | None]
     rows: list[tuple[int, list[Displayed]]]
@@ -57,7 +65,7 @@ class DatasetService:
     def __init__(self, session: Session, storage: OriginalStorage, settings: Settings):
         self._session = session
         self._storage = storage
-        self._max_cells = settings.max_dataset_cells
+        self._settings = settings
         self._datasets = DatasetRepository(session)
         self._names = NamedDatasetRepository(session)
         self._experiments = ExperimentRepository(session)
@@ -94,10 +102,7 @@ class DatasetService:
                     "The dataset being replaced is not in this experiment.",
                 )
 
-        if sheet_name is None and file.file_type == "xlsx":
-            with self._open(file, None, header_row) as table:
-                sheet_name = table.sheet_name
-        inspection, profile = self.describe(file, sheet_name, header_row)
+        described = self.describe(file, sheet_name, header_row)
 
         dataset = Dataset(
             id=uuid.uuid4(),
@@ -105,10 +110,10 @@ class DatasetService:
             experiment_id=experiment_id,
             file_id=file.id,
             file_version=file.version,
-            sheet_name=sheet_name,
+            sheet_name=described.sheet_name,
             header_row=header_row,
             replaces_dataset_id=replaces_dataset_id,
-            inspection=inspection.model_dump(mode="json"),
+            inspection=described.inspection.model_dump(mode="json"),
             created_by=user_id,
         )
         with transaction(
@@ -116,7 +121,7 @@ class DatasetService:
         ):
             self._datasets.add(dataset)
             self._session.flush()  # its version refers to it
-            self._add_version(dataset, file, profile)
+            self._add_version(dataset, file, described.profile)
         logger.info("Dataset registered project=%s id=%s", project_id, dataset.id)
         return self._views([dataset])[0]
 
@@ -186,16 +191,35 @@ class DatasetService:
         with self._open(file, dataset.sheet_name, dataset.header_row) as table:
             yield table
 
-    def locate(self, file: ProjectFile) -> tuple[str | None, int]:
-        """The sheet and header row of the file's only table."""
-        with self._reading(file) as original:
-            return locate_table(original, file.file_type)
-
     def describe(
-        self, file: ProjectFile, sheet_name: str | None, header_row: int
-    ) -> tuple[Inspection, TableProfile]:
-        with self._open(file, sheet_name, header_row) as table:
-            return profile_table(table, max_cells=self._max_cells)
+        self,
+        file: ProjectFile,
+        sheet_name: str | None,
+        header_row: int | None,
+        *,
+        seconds: float | None = None,
+    ) -> DescribedTable:
+        """Read a table that nobody has read before.
+
+        Without a header row, it is the file's only table. See ``read_apart`` for
+        ``seconds``.
+        """
+        with self._reading(file) as original:
+            found = read_apart(
+                "table",
+                original,
+                self._settings,
+                seconds=seconds,
+                file_type=file.file_type,
+                sheet_name=sheet_name,
+                header_row=header_row,
+            )
+        return DescribedTable(
+            found["sheet_name"],
+            found["header_row"],
+            Inspection.model_validate(found["inspection"]),
+            TableProfile.model_validate(found["profile"]),
+        )
 
     @contextmanager
     def _open(

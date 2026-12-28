@@ -150,7 +150,7 @@ class DocumentService:
                 status=DocumentStatus.PROCESSING,
             )
             self._session.add(document)
-            self._queue_processing(document.id)
+            self._queue_processing(document.id, user_id)
             self._record(
                 ActivityType.DOCUMENT_UPLOADED, project_id, incoming.filename, user_id
             )
@@ -170,7 +170,7 @@ class DocumentService:
         return DocumentView(document, file, experiment and experiment.name)
 
     def reprocess(
-        self, project_id: uuid.UUID, document_id: uuid.UUID
+        self, project_id: uuid.UUID, document_id: uuid.UUID, *, user_id: str
     ) -> DocumentDetailsView:
         """Read the original again. Decisions that were made are kept."""
         document = self.get(project_id, document_id).document
@@ -186,7 +186,7 @@ class DocumentService:
                 .execution_options(synchronize_session=False)
             )
             if queued.rowcount:
-                self._queue_processing(document_id)
+                self._queue_processing(document_id, user_id)
             else:
                 self._session.refresh(document)
                 if document.verified:
@@ -371,8 +371,9 @@ class DocumentService:
 
     # Helpers
 
-    def _queue_processing(self, document_id: uuid.UUID) -> None:
-        self._jobs.add(self._session, PROCESS_DOCUMENT, {"document_id": str(document_id)})
+    def _queue_processing(self, document_id: uuid.UUID, user_id: str) -> None:
+        payload = {"document_id": str(document_id)}
+        self._jobs.add(self._session, PROCESS_DOCUMENT, payload, user_id=user_id)
 
     def _requirements(self, document_id: uuid.UUID) -> Sequence[DocumentRequirement]:
         return self._session.scalars(
@@ -471,4 +472,4 @@ def register_document_jobs(
         document_id = uuid.UUID(payload["document_id"])
         service(session).mark_failed(document_id, failure.message)
 
-    jobs.register(PROCESS_DOCUMENT, JobKind(run, on_failure))
+    jobs.register(PROCESS_DOCUMENT, JobKind(run, on_failure, lane="files"))

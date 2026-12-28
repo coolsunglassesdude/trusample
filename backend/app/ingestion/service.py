@@ -4,7 +4,6 @@ import hashlib
 import logging
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
 from typing import BinaryIO
 
 from app.config import Settings
@@ -12,6 +11,7 @@ from app.database.models import DocumentPassage, ProcessingStatus, ProjectFile
 from app.database.repositories import FileRepository
 from app.ingestion.errors import IngestionError, ParseError
 from app.ingestion.incoming import IncomingFile
+from app.ingestion.isolation import read_apart
 from app.ingestion.parsers import EXTRACTORS, PARSERS
 from app.ingestion.storage import OriginalStorage
 from app.ingestion.validation import validate
@@ -167,18 +167,15 @@ class IngestionService:
         """Read the original and save the result. Returns whether that worked."""
         try:
             with self._storage.open(record.storage_key) as original:
-                if extract := EXTRACTORS.get(record.file_type):
-                    document = extract(original, self._settings)
-                    summary = document.summary()
-                    passages = [asdict(passage) for passage in document.passages]
-                else:
-                    summary, passages = PARSERS[record.file_type](original), []
-            record.parse_summary = summary
+                content = read_apart(
+                    "content", original, self._settings, file_type=record.file_type
+                )
+            record.parse_summary = content["summary"]
             record.processing_status = ProcessingStatus.COMPLETED
             record.processing_error = record.processing_error_code = None
-            self._files.save_with_passages(record, passages)
+            self._files.save_with_passages(record, content["passages"])
             return True
-        except Exception as error:  # malformed input can raise almost anything
+        except Exception as error:
             logger.warning(
                 "Parsing failed file=%s error=%s", record.id, type(error).__name__
             )

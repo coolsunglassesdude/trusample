@@ -1,5 +1,6 @@
 """Application entry point: ``uvicorn app.main:create_app --factory``."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -47,6 +48,9 @@ from app.reports.service import register_report_jobs
 
 logger = logging.getLogger(__name__)
 
+# They mostly wait for the email server, and one that is slow must not hold up the rest.
+_EMAIL_WORKERS = 2
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     # Uvicorn only sets up its own loggers; no effect if the host configured logging.
@@ -63,8 +67,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     if settings.email_mode == "log":
         logger.warning("EMAIL_MODE=log writes emails to this log. Never deploy this.")
+    if settings.legacy_api_enabled:
+        logger.warning("LEGACY_API_ENABLED serves /api/projects. Never deploy this.")
+    if settings.api_docs_enabled:
+        logger.warning("API_DOCS_ENABLED shows the API to anyone. Never deploy this.")
 
-    app = FastAPI(title="TruSample API", lifespan=_run_background_jobs)
+    app = FastAPI(
+        title="TruSample API",
+        lifespan=_run_background_jobs,
+        # Without it, FastAPI serves neither the description nor /docs and /redoc.
+        openapi_url="/openapi.json" if settings.api_docs_enabled else None,
+    )
     app.state.settings = settings
     app.state.engine = create_db_engine(settings.database_url)
     app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
@@ -97,14 +110,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(BrainError, handle_brain_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
-    app.include_router(routes_projects.router)
-    app.include_router(routes_files.router)
-    app.include_router(routes_experiments.router)
-    app.include_router(routes_methodology.router)
-    app.include_router(routes_research.router)
-    app.include_router(routes_brain.router)
-    app.include_router(routes_datasets.router)
-    app.include_router(routes_validation.router)
+    if settings.legacy_api_enabled:
+        app.include_router(routes_projects.router)
+        app.include_router(routes_files.router)
+        app.include_router(routes_experiments.router)
+        app.include_router(routes_methodology.router)
+        app.include_router(routes_research.router)
+        app.include_router(routes_brain.router)
+        app.include_router(routes_datasets.router)
+        app.include_router(routes_validation.router)
     app.include_router(v1.router)
     app.include_router(pages.router)
     return app
@@ -112,13 +126,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 @asynccontextmanager
 async def _run_background_jobs(app: FastAPI) -> AsyncIterator[None]:
-    worker = JobWorker(
-        app.state.session_factory,
-        app.state.jobs,
-        threads=app.state.settings.job_workers,
-    )
-    worker.start()
+    settings = app.state.settings
+    workers = [
+        JobWorker(app.state.session_factory, app.state.jobs, lane=lane, threads=threads)
+        for lane, threads in (
+            ("email", _EMAIL_WORKERS),
+            ("files", settings.file_workers),
+            ("general", settings.job_workers),
+        )
+    ]
+    for worker in workers:
+        worker.start()
     try:
         yield
     finally:
-        await run_in_threadpool(worker.stop)
+        await asyncio.gather(*(run_in_threadpool(w.stop) for w in workers))

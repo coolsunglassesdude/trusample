@@ -214,6 +214,7 @@ def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'datasets.db').as_posix()}"
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     monkeypatch.setenv("TRUSAMPLE_STORAGE_DIR", str(tmp_path / "originals"))
+    monkeypatch.setenv("TRUSAMPLE_ENVIRONMENT", "development")
     monkeypatch.setenv("TRUSAMPLE_AUTH_MODE", "dev_header")
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0012")
@@ -515,6 +516,30 @@ def test_retired_numbers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     assert new_rows == rows | {"retired_numbers": []}
     command.downgrade(config, "0019")
     assert _contents(engine) == (tables, rows)
+    engine.dispose()
+
+
+def test_job_users_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'users.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0020")
+    engine = create_db_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
+                " VALUES ('1', 'process_document', '{}', 'queued', 0, '2026-01-01')"
+            )
+        )
+    _, rows = _contents(engine)
+
+    command.upgrade(config, "0021")
+    _, new_rows = _contents(engine)
+    # A job that was waiting still is, for nobody in particular.
+    assert new_rows == rows | {"jobs": [(*rows["jobs"][0], None)]}
+    command.downgrade(config, "0020")
+    assert _contents(engine)[1] == rows
     engine.dispose()
 
 

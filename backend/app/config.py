@@ -19,6 +19,10 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,  # it can be a password, and errors are logged
     )
 
+    # Unless this says "development", nothing meant for local development can be turned on,
+    # whatever the addresses below are. So a server where it was forgotten is safe.
+    environment: Literal["production", "development"] = "production"
+
     # Not shown, because it can hold a password.
     database_url: str = Field(default="sqlite:///./var/trusample.db", repr=False)
     storage_dir: Path = Path("./var/originals")
@@ -31,6 +35,12 @@ class Settings(BaseSettings):
     # both, and session cookies are Secure if the API's address starts with https.
     frontend_url: str = "http://localhost:3000"
     api_url: str = "http://localhost:8000"
+
+    # Both are for local development and tests only.
+    # The first endpoints, under /api/projects. The frontend only uses /api/v1.
+    legacy_api_enabled: bool = False
+    # /docs, /redoc and /openapi.json, which describe every endpoint to anyone.
+    api_docs_enabled: bool = False
 
     # Without email, existing accounts work, but nobody can sign up or reset a password.
     # "log" writes the emails, with their links, to the server's log.
@@ -53,10 +63,14 @@ class Settings(BaseSettings):
     # inspected during the request. This limits how long both take.
     max_dataset_cells: int = Field(default=1_000_000, gt=0)
 
-    # Document text is extracted during the upload. Larger documents are refused as a
-    # whole, never cut short.
+    # Larger documents are refused as a whole, never cut short.
     max_document_pages: int = Field(default=1000, gt=0)
     max_document_characters: int = Field(default=5_000_000, gt=0)
+
+    # A new file is read in a process of its own, which is stopped at these limits. The one
+    # for memory only works on Linux and similar systems, not on Windows.
+    max_file_processing_seconds: int = Field(default=120, ge=1, le=3600)
+    max_file_processing_memory_bytes: int = Field(default=1024 * MB, ge=256 * MB)
 
     # Without a key, explanations are off and nothing is ever sent to Claude.
     anthropic_api_key: SecretStr | None = None
@@ -71,8 +85,10 @@ class Settings(BaseSettings):
     ]
     cors_origins: list[str] = []
 
-    # Background jobs that may run at the same time.
+    # Background jobs that may run at the same time. Emails have workers of their own.
     job_workers: int = Field(default=2, ge=1, le=16)
+    # New files that may be read at the same time, each by a process. One per person.
+    file_workers: int = Field(default=2, ge=1, le=16)
 
     @field_validator("frontend_url", "api_url")
     @classmethod
@@ -106,8 +122,26 @@ class Settings(BaseSettings):
         return values
 
     @model_validator(mode="after")
+    def _check_environment(self) -> Self:
+        """Nothing meant for local development is on in production, even on localhost."""
+        if self.environment == "development":
+            return self
+        for is_on, option in (
+            (self.auth_mode == "dev_header", "auth_mode=dev_header"),
+            (self.email_mode == "log", "email_mode=log"),
+            (self.legacy_api_enabled, "legacy_api_enabled=true"),
+            (self.api_docs_enabled, "api_docs_enabled=true"),
+        ):
+            if is_on:
+                raise ValueError(
+                    f"{option} is for local development only, and needs"
+                    " TRUSAMPLE_ENVIRONMENT=development"
+                )
+        return self
+
+    @model_validator(mode="after")
     def _check_public(self) -> Self:
-        """Once any address is public, nothing meant for local development is left on."""
+        """Once any address is public, development options are refused there too."""
         addresses = [self.frontend_url, self.api_url, *self.cors_origins]
         if all(url == "*" or _is_local(url) for url in addresses):
             return self
@@ -120,6 +154,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 "email_mode=log shows links to anyone who can read the log, so all"
                 " addresses must be on this computer"
+            )
+        if self.legacy_api_enabled:
+            raise ValueError(
+                "legacy_api_enabled=true turns on endpoints for local development, so"
+                " all addresses must be on this computer"
+            )
+        if self.api_docs_enabled:
+            raise ValueError(
+                "api_docs_enabled=true describes the API to anyone, so all addresses"
+                " must be on this computer"
             )
         if _is_local(self.api_url):
             raise ValueError(

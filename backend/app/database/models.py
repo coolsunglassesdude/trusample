@@ -1063,12 +1063,17 @@ class Job(Base):
     """Work done outside a request. See ``app/jobs``."""
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_status", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_jobs_status", "status", "created_at"),
+        Index("ix_jobs_user_id", "user_id", "finished_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     kind: Mapped[str] = mapped_column(String(64))
     # Which records to work on. IDs only, never research content.
     payload: Mapped[dict] = mapped_column(JSON)
+    # Whose turn it takes. Of all jobs with the same user, one runs at a time.
+    user_id: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[JobStatus] = mapped_column(
         _string_enum(JobStatus), default=JobStatus.QUEUED
     )

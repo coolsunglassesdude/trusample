@@ -426,6 +426,7 @@ def test_the_cookie_can_not_be_read_or_sent_by_other_websites(make_accounts):
     secure = make_accounts(
         api_url="https://api.example.org", frontend_url="https://app.example.org",
         email_mode="smtp", smtp_host="mail.example.org", email_from="a@example.org",
+        environment="production", legacy_api_enabled=False,
     )  # fmt: skip
     secure.client = TestClient(secure.env.app, base_url="https://api.example.org")
     secure.account()
@@ -851,6 +852,8 @@ def test_smtp(monkeypatch, security):
         {"frontend_url": "https://example.org/?a=1"},
         {**PUBLIC, "email_mode": "log"},
         {**PUBLIC, "auth_mode": "dev_header"},
+        {**PUBLIC, "legacy_api_enabled": True},
+        {**PUBLIC, "api_docs_enabled": True},
         {**PUBLIC, "api_url": "http://localhost:8000"},
         {"auth_mode": "dev_header", "cors_origins": ["https://app.example.org"]},
         {"cors_origins": ["https://app.example.org"]},  # api_url was forgotten
@@ -865,9 +868,10 @@ def test_smtp(monkeypatch, security):
         },
     ],
 )  # fmt: skip
-def test_unsafe_settings_are_refused(options):
+@pytest.mark.parametrize("environment", ["production", "development"])
+def test_unsafe_settings_are_refused(environment, options):
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, **options)
+        Settings(_env_file=None, environment=environment, **options)
 
 
 def test_public_and_local_settings_are_accepted():
@@ -875,7 +879,10 @@ def test_public_and_local_settings_are_accepted():
     Settings(_env_file=None, **PUBLIC, cors_origins=origins)
     for mode in ("accounts", "dev_header"):
         origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
-        Settings(_env_file=None, auth_mode=mode, email_mode="log", cors_origins=origins)
+        Settings(
+            _env_file=None, environment="development", auth_mode=mode, email_mode="log",
+            cors_origins=origins,
+        )  # fmt: skip
 
 
 @pytest.mark.parametrize("wrong", [{"EMAIL_MODE": "smtp"}, {"SMTP_PORT": "SECRET-4"}])

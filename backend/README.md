@@ -10,16 +10,20 @@ and accounts.
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env          # then set TRUSAMPLE_EMAIL_MODE=log
+Copy-Item .env.example .env          # then change it as described below
 .venv\Scripts\python -m alembic upgrade head
 .venv\Scripts\python -m uvicorn app.main:create_app --factory --reload
 ```
 
-Interactive API docs: http://localhost:8000/docs. Sign up there or in the frontend, and
-open the link that appears in the server's log. Use `localhost`, not `127.0.0.1`: a session
-only works for the name it was made with.
+In `.env`, set `TRUSAMPLE_ENVIRONMENT=development`. The options below need it, and without it
+neither the server nor Alembic starts with them. Then set `TRUSAMPLE_EMAIL_MODE=log`, and
+`TRUSAMPLE_API_DOCS_ENABLED=true` for the interactive API docs at
+http://localhost:8000/docs. Sign up there or in the frontend, and open the link that appears
+in the server's log. Use `localhost`, not `127.0.0.1`: a session only works for the name it
+was made with.
 
-To try the API without an account, set `TRUSAMPLE_AUTH_MODE=dev_header`:
+To try the first endpoints without an account, set `TRUSAMPLE_AUTH_MODE=dev_header` and
+`TRUSAMPLE_LEGACY_API_ENABLED=true`:
 
 ```powershell
 .venv\Scripts\python -m app.create_dev_project "Plant growth" alice   # prints a project ID
@@ -75,7 +79,24 @@ Known limits. Do not claim that every scientific PDF is read reliably:
   text size and height, and has only been tested on generated files.
 - Text inside images is not read (no OCR). Word equations, headers, footers and comments
   are not read, but are flagged. Automatic list numbers in Word are missing.
-- Extraction runs during the upload and has no time limit.
+- A file that takes too long to read is refused as a whole. See the next section.
+
+## How new files are read
+
+A small file can be made so that reading it takes hours. So `ingestion/isolation.py` starts a
+process for each reading (`ingestion/reader.py`), and stops it after
+`TRUSAMPLE_MAX_FILE_PROCESSING_SECONDS`.
+
+- The process gets the open file and the size limits. It gets no settings, keys, database
+  address or path, and answers in JSON. It still runs as the same system user as the server.
+- A dataset is read twice, but has one time limit. A file that was too slow fails with an
+  explanation, and is not tried again by itself.
+- `TRUSAMPLE_MAX_FILE_PROCESSING_MEMORY_BYTES` has no effect on Windows.
+- Only new files are read this way. Pages of rows and validation runs read a dataset in the
+  server itself, after it was read here once.
+- 1,000 full PDF pages took about 5 seconds. An Excel file with a million cells took about
+  25, and one of 58 MB about 80 while four other files were being read.
+- Tests read files without a process, except those marked `real_process`.
 
 ## How methodology works
 
@@ -221,7 +242,8 @@ consolidated report; `GET .../explanations` returns every issue with its explana
 ## How /api/v1 works
 
 `/api/v1` is the API for the frontend, and uses the frontend's own names and values. The
-first endpoints, under `/api/projects`, keep working as before.
+first endpoints, under `/api/projects`, only exist with `TRUSAMPLE_LEGACY_API_ENABLED=true`,
+in local development and tests.
 
 - Base every body on `app/api/v1/schemas.py`: fields are camelCase and times are UTC, such
   as `2026-01-31T09:30:00.000Z`.
@@ -430,9 +452,12 @@ uses the same key, client and reliability checks as the first endpoints.
 - At most 12 passwords are checked at once. More are refused with "Try again in a moment".
 - Without a session, a request may have 20 KB. With one, 1 MB, and only uploads may be as
   large as `TRUSAMPLE_MAX_REQUEST_SIZE_BYTES`.
+- `TRUSAMPLE_ENVIRONMENT` is `production` unless set otherwise. The app then doesn't start
+  with `dev_header`, with emails in the log, or with the first endpoints or the API docs
+  turned on, even if its addresses still say `localhost`.
 - Once the frontend's or the API's address, or one in `TRUSAMPLE_CORS_ORIGINS`, is public,
-  the app doesn't start with `dev_header`, with emails in the log, or with an API address
-  that is missing or without https.
+  the app refuses the same options in `development` too, and in both an API address that is
+  missing or without https.
 - Behind a proxy, start uvicorn with `--forwarded-allow-ips` and the proxy's address.
   Otherwise everyone seems to come from the same place.
 
@@ -452,8 +477,13 @@ uses the same key, client and reliability checks as the first endpoints.
 ## How background jobs work
 
 `app/jobs` runs work that takes longer than a request. Jobs are rows in the `jobs` table,
-done by threads inside the application (`TRUSAMPLE_JOB_WORKERS`).
+done by threads inside the application.
 
+- Each kind belongs to a lane with workers of its own: `email`, `files`
+  (`TRUSAMPLE_FILE_WORKERS`) or `general` (`TRUSAMPLE_JOB_WORKERS`). So slow files can't
+  delay a password reset.
+- Of all jobs added with the same `user_id`, one runs at a time, and users take turns. New
+  files are added this way.
 - Register each kind in `create_app()`. Add a job in the same transaction as the record it
   is about, and call `record_activity()` in the transaction of the change it describes.
 - If the server stops during a job, the job is started again about a minute later. Doing it

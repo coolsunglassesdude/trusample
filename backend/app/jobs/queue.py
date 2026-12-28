@@ -3,10 +3,14 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy.orm import Session
 
 from app.database.models import Job
+
+# Each lane has its own workers, so that slow files can't delay a password reset.
+Lane = Literal["email", "files", "general"]
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,7 @@ class JobKind:
     run: Callable[[Session, dict], None]
     # Marks the record that the job is about as failed. Must not commit.
     on_failure: Callable[[Session, dict, JobFailure], None]
+    lane: Lane = "general"
 
 
 class JobQueue:
@@ -37,14 +42,23 @@ class JobQueue:
             raise ValueError(f"Job kind {name!r} is already registered")
         self.kinds[name] = kind
 
-    def add(self, session: Session, name: str, payload: dict) -> uuid.UUID:
+    def add(
+        self,
+        session: Session,
+        name: str,
+        payload: dict,
+        *,
+        user_id: str | None = None,
+    ) -> uuid.UUID:
         """Add a job without committing.
 
         Call it in the transaction that saves the record the job is about, so that
         neither can exist without the other. ``payload`` may hold IDs only.
+
+        Jobs with the same ``user_id`` run one at a time, and users take turns.
         """
         if name not in self.kinds:
             raise ValueError(f"Job kind {name!r} is not registered")
-        job = Job(id=uuid.uuid4(), kind=name, payload=payload)
+        job = Job(id=uuid.uuid4(), kind=name, payload=payload, user_id=user_id)
         session.add(job)
         return job.id

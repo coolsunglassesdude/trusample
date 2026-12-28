@@ -33,7 +33,8 @@ The backend must know this app too. In its `.env`:
 
 - `TRUSAMPLE_CORS_ORIGINS=["http://localhost:3000"]` lets the app call it.
 - `TRUSAMPLE_FRONTEND_URL` is where its emails and pages link to.
-- `TRUSAMPLE_EMAIL_MODE=log` writes the emails to its log, to sign up on your own computer.
+- `TRUSAMPLE_EMAIL_MODE=log` writes the emails to its log, to sign up on your own computer. It needs
+  `TRUSAMPLE_ENVIRONMENT=development`.
 
 Open the app at `localhost`, not `127.0.0.1`. When hosted, serve both on the same main domain, such as
 `app.example.org` and `api.example.org`. Otherwise browsers do not send the session.

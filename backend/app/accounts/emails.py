@@ -100,7 +100,7 @@ def _is_wanted(session: Session, record: AccountEmail) -> bool:
 
 
 def deliver(settings: Settings, recipient: str, subject: str, text: str) -> None:
-    if settings.email_mode == "log":  # only possible on this computer; see Settings
+    if settings.email_mode == "log":  # only in local development; see Settings
         logger.warning("Email to %s: %s\n%s", recipient, subject, text)
         return
     message = EmailMessage()
@@ -131,4 +131,4 @@ def register_account_jobs(jobs: JobQueue, settings: Settings) -> None:
     def on_failure(session: Session, payload: dict, failure: JobFailure) -> None:
         """Nothing to mark. The researcher can ask for another email."""
 
-    jobs.register(SEND_EMAIL, JobKind(run, on_failure))
+    jobs.register(SEND_EMAIL, JobKind(run, on_failure, lane="email"))
