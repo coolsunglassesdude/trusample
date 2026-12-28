@@ -2,6 +2,7 @@ import {
   datasetHref,
   projectScreenHref,
   reportsHref,
+  routes,
   runHref,
   validationHref,
 } from "@/navigation/routes";
@@ -27,15 +28,18 @@ export interface StepProgress {
 
 export interface WalkthroughStep {
   title: string;
-  text: { todo: string; working?: string; done: string };
+  text: { todo: string; working?: string; done?: string };
   /** The existing screen where the step takes place. */
   href: (runId?: string) => string;
   /** Selects what to outline on that screen. */
   target: string;
   /** The steps after this one need its result. */
   required?: boolean;
-  /** Reads the visitor's own progress through the same services as the screens. */
-  load: () => Promise<StepProgress>;
+  /**
+   * Reads the visitor's own progress through the same services as the screens. A step without it
+   * only introduces its screen: there is nothing to complete before moving on.
+   */
+  load?: () => Promise<StepProgress>;
 }
 
 async function findRun() {
@@ -50,6 +54,14 @@ async function findRun() {
 
 export const walkthroughSteps: WalkthroughStep[] = [
   {
+    title: "Explore the Dashboard",
+    text: {
+      todo: "Your research projects, validation runs and recent activity come together here. Open a project from its card, or choose View all projects. Next, we open Winter Wheat Nitrogen Response.",
+    },
+    href: () => routes.dashboard,
+    target: `[aria-labelledby="recent-projects"]`,
+  },
+  {
     title: "Verify the methodology",
     text: {
       todo: "Open pot-study-sampling-plan.docx. Confirm each requirement listed in it, then choose Verify methodology.",
@@ -63,6 +75,14 @@ export const walkthroughSteps: WalkthroughStep[] = [
       if (document.verified) return { status: "done" };
       return { status: document.status === "processing" ? "working" : "todo" };
     },
+  },
+  {
+    title: "Upload the dataset",
+    text: {
+      todo: "Add research data here: drag in files, browse for them, or choose a folder. The sample dataset, Pot Biomass Harvest, is already uploaded, so you can go straight on.",
+    },
+    href: () => projectScreenHref(PROJECT, "uploads"),
+    target: `[aria-labelledby="upload-method"]`,
   },
   {
     title: "Map the columns",
@@ -83,7 +103,7 @@ export const walkthroughSteps: WalkthroughStep[] = [
       if (!methodology) {
         return {
           status: "todo",
-          text: "Columns are mapped to a verified methodology. Go back one step to verify the plan first.",
+          text: "Columns are mapped to a verified methodology. Go back to Verify the methodology first.",
         };
       }
       const undecided = mappings.some(
