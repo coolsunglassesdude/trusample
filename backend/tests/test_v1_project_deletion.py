@@ -17,7 +17,7 @@ from app.reports import service as reports_service
 # The only tables that may keep something after every project is gone.
 SHARED = {
     "accounts", "account_attempts", "account_devices", "account_emails",
-    "account_sessions", "jobs", "retired_numbers",
+    "account_sessions", "jobs", "retired_numbers", "usage_events", "usage_lock",
 }  # fmt: skip
 
 

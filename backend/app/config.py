@@ -72,6 +72,16 @@ class Settings(BaseSettings):
     max_file_processing_seconds: int = Field(default=120, ge=1, le=3600)
     max_file_processing_memory_bytes: int = Field(default=1024 * MB, ge=256 * MB)
 
+    # What one person may use, and everyone together. See app/usage.py. The last two limit
+    # what Claude can cost.
+    max_projects_per_user: int = Field(default=25, gt=0)
+    max_storage_bytes_per_user: int = Field(default=1024 * MB, gt=0)
+    max_storage_bytes: int = Field(default=50 * 1024 * MB, gt=0)
+    max_uploads_per_hour: int = Field(default=60, gt=0)
+    max_runs_and_reports_per_hour: int = Field(default=60, gt=0)
+    max_explained_findings_per_day: int = Field(default=50, ge=0)
+    max_explained_findings_per_day_in_total: int = Field(default=500, ge=0)
+
     # Without a key, explanations are off and nothing is ever sent to Claude.
     anthropic_api_key: SecretStr | None = None
     claude_model: str = "claude-opus-5-6"

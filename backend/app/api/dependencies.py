@@ -33,6 +33,7 @@ from app.project_brain.overview import OverviewService
 from app.project_brain.projects import ProjectService
 from app.project_brain.research import ResearchService
 from app.reports.service import ReportService
+from app.usage import UsageLimits
 from app.validation.service import ValidationService
 from app.workspace.service import WorkspaceService
 
@@ -143,6 +144,13 @@ def require_own_project(
     return project_id
 
 
+def get_usage_limits(settings: SettingsDep, session: SessionDep) -> UsageLimits:
+    return UsageLimits(session, settings)
+
+
+UsageDep = Annotated[UsageLimits, Depends(get_usage_limits)]
+
+
 def get_ingestion_service(
     request: Request, settings: SettingsDep, session: SessionDep
 ) -> IngestionService:
@@ -151,8 +159,8 @@ def get_ingestion_service(
     )
 
 
-def get_project_service(session: SessionDep) -> ProjectService:
-    return ProjectService(session)
+def get_project_service(session: SessionDep, usage: UsageDep) -> ProjectService:
+    return ProjectService(session, usage)
 
 
 def get_project_deletion_service(
@@ -258,9 +266,10 @@ def get_dataset_run_service(
     versions: DatasetVersionDep,
     mappings: VariableMappingDep,
     research_sets: ResearchSetDep,
+    usage: UsageDep,
 ) -> DatasetRunService:
     return DatasetRunService(
-        session, versions, mappings, research_sets, request.app.state.jobs
+        session, versions, mappings, research_sets, request.app.state.jobs, usage
     )
 
 
@@ -269,10 +278,11 @@ def get_finding_explanation_service(
     session: SessionDep,
     runs: Annotated[DatasetRunService, Depends(get_dataset_run_service)],
     research_sets: ResearchSetDep,
+    usage: UsageDep,
 ) -> FindingExplanationService:
     state = request.app.state
     return FindingExplanationService(
-        session, runs, research_sets, state.jobs, state.claude
+        session, runs, research_sets, state.jobs, state.claude, usage
     )
 
 
@@ -284,10 +294,11 @@ def get_report_service(
     explanations: Annotated[
         FindingExplanationService, Depends(get_finding_explanation_service)
     ],
+    usage: UsageDep,
 ) -> ReportService:
     state = request.app.state
     return ReportService(
-        session, state.storage, versions, runs, explanations, state.jobs
+        session, state.storage, versions, runs, explanations, state.jobs, usage
     )
 
 

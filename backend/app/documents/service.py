@@ -43,6 +43,7 @@ from app.ingestion.validation import check_upload
 from app.jobs.queue import JobFailure, JobKind, JobQueue
 from app.project_brain.errors import ConflictError, NotFoundError
 from app.project_brain.transactions import transaction
+from app.usage import UsageLimits
 
 # Log IDs only: names and content may be sensitive research information.
 logger = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ class DocumentService:
         self._settings = settings
         self._jobs = jobs
         self._files = FileRepository(session)
+        self._usage = UsageLimits(session, settings)
         self._ingestion = IngestionService(settings, storage, self._files)
 
     # Reading
@@ -187,6 +189,7 @@ class DocumentService:
             )
             if queued.rowcount:
                 self._queue_processing(document_id, user_id)
+                self._usage.add_reading(user_id)
             else:
                 self._session.refresh(document)
                 if document.verified:

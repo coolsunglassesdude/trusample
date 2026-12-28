@@ -120,6 +120,7 @@ def test_from_the_request_to_the_explanation(lab, claude, ids):
     queued = lab.generate(ids[:2])
     assert states(queued) == ["generating"] * 2 + ["not_generated"] * 3
     assert claude.bodies == []  # the answer does not wait for Claude
+    assert queued.pop("leftOut") == 0
     assert lab.explanations() == queued
     assert lab.activity()[0] == ("explanations_requested", "VR-0001")
 

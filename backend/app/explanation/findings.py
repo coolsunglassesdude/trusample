@@ -51,6 +51,7 @@ from app.ingestion.storage import OriginalStorage
 from app.jobs.queue import JobFailure, JobKind, JobQueue
 from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
 from app.project_brain.transactions import transaction
+from app.usage import UsageLimits
 
 # Log IDs, counts and codes only: explanations hold research content.
 logger = logging.getLogger(__name__)
@@ -68,6 +69,8 @@ _STOPS_ALL = {
     "claude_unavailable",
     "claude_request_rejected",
 }
+# Claude did no work, so they don't count towards anyone's limit.
+_NOT_ANSWERED = _STOPS_ALL - {"claude_timeout"}
 
 
 @dataclass(frozen=True)
@@ -104,12 +107,14 @@ class FindingExplanationService:
         research_sets: ResearchSetService,
         jobs: JobQueue,
         claude: ClaudeClient,
+        usage: UsageLimits,
     ):
         self._session = session
         self._runs = runs
         self._research_sets = research_sets
         self._jobs = jobs
         self._claude = claude
+        self._usage = usage
 
     # Reading
 
@@ -153,8 +158,12 @@ class FindingExplanationService:
         finding_codes: Iterable[str],
         *,
         user_id: str,
-    ) -> RunExplanationsView:
-        """Queue the findings to be explained, also those that already are."""
+    ) -> tuple[RunExplanationsView, int]:
+        """Queue the findings to be explained, also those that already are.
+
+        If this person may not have all of them explained now, only as many as still fit
+        are queued. Also returns how many were left out.
+        """
         results = self._runs.results(project_id, code)
         wanted = set(finding_codes)
         ids = [view.finding.id for view in results.findings if view.id in wanted]
@@ -170,6 +179,10 @@ class FindingExplanationService:
             "requested_at": utc_now(),
         }
         with self._saving():
+            fitting = self._usage.take_explanations(user_id, len(ids), batch_id)
+            left_out = len(ids) - fitting
+            if left_out:
+                ids = self._by_need(ids)[:fitting]
             # Written first, so that two requests can't both find them free.
             restarted = set(
                 self._session.scalars(
@@ -197,8 +210,34 @@ class FindingExplanationService:
                 subject=code,
                 user_id=user_id,
             )
-        logger.info("Explanations queued batch=%s findings=%d", batch_id, len(ids))
-        return self.get(project_id, code)
+        logger.info(
+            "Explanations queued batch=%s findings=%d left_out=%d",
+            batch_id,
+            len(ids),
+            left_out,
+        )
+        return self.get(project_id, code), left_out
+
+    def _by_need(self, ids: Sequence[uuid.UUID]) -> list[uuid.UUID]:
+        """Those without an explanation first, then those with the oldest one.
+
+        So asking again later continues with the others. Otherwise in the given order.
+        """
+        explained = dict(
+            self._session.execute(
+                select(
+                    FindingExplanation.finding_id,
+                    func.max(FindingExplanation.generated_at),
+                )
+                .where(FindingExplanation.finding_id.in_(ids))
+                .group_by(FindingExplanation.finding_id)
+            ).all()
+        )
+        new = [finding_id for finding_id in ids if finding_id not in explained]
+        return new + sorted(
+            (finding_id for finding_id in ids if finding_id in explained),
+            key=explained.__getitem__,
+        )
 
     def give_feedback(
         self,
@@ -252,13 +291,18 @@ class FindingExplanationService:
                 return  # the project was deleted, so send nothing more to Claude
             # Ends the transaction, so that none is open while Claude answers.
             self._session.commit()
+            not_asked: list[FindingView] = []
             try:
                 outcomes = self._ask(shared, [materials[view.id] for view in group])
             except ClaudeError as error:
+                if error.code in _NOT_ANSWERED:
+                    not_asked = group
                 if error.code in _STOPS_ALL:
+                    not_asked = not_asked + views
                     group, views = group + views, []
                 outcomes = {view.id: error for view in group}
-            self._save(batch_id, group, materials, outcomes)
+            free = {view.id for view in not_asked}
+            self._save(batch_id, group, materials, outcomes, free)
 
     def _waiting(self, batch_id: uuid.UUID) -> Sequence[RunFinding]:
         return self._session.scalars(
@@ -332,8 +376,10 @@ class FindingExplanationService:
         group: Iterable[FindingView],
         materials: dict[str, _Material],
         outcomes: "dict[str, _Accepted | ClaudeError]",
+        free: set[str],
     ) -> None:
-        completed = 0
+        """``free`` are the findings that Claude did no work for."""
+        completed = given_back = 0
         with self._saving():
             for view in group:
                 outcome, finding_id = outcomes[view.id], view.finding.id
@@ -353,6 +399,8 @@ class FindingExplanationService:
                     .returning(ExplanationRequest.requested_by)
                     .execution_options(synchronize_session=False)
                 )
+                if requested_by is not None and view.id in free:
+                    given_back += 1
                 if is_failed or requested_by is None:  # None: no longer ours
                     continue
                 completed += 1
@@ -373,6 +421,8 @@ class FindingExplanationService:
                         generated_at=utc_now(),
                     )
                 )
+            if given_back:
+                self._usage.give_back_explanations(batch_id, given_back)
         logger.info(
             "Explanations saved batch=%s completed=%d of %d",
             batch_id,
@@ -563,8 +613,13 @@ def register_explanation_jobs(
         versions = DatasetVersionService(session, storage, settings, jobs)
         mappings = VariableMappingService(session, versions)
         research_sets = ResearchSetService(session, versions, mappings)
-        runs = DatasetRunService(session, versions, mappings, research_sets, jobs)
-        return FindingExplanationService(session, runs, research_sets, jobs, claude)
+        usage = UsageLimits(session, settings)
+        runs = DatasetRunService(
+            session, versions, mappings, research_sets, jobs, usage
+        )
+        return FindingExplanationService(
+            session, runs, research_sets, jobs, claude, usage
+        )
 
     def run(session: Session, payload: dict) -> None:
         service(session).process(uuid.UUID(payload["batch_id"]))

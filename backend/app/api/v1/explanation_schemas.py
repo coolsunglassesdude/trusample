@@ -93,3 +93,8 @@ class RunExplanations(RunResults):
             **dict(RunResults.from_view(view.results)),
             explanations=[FindingExplanations.from_view(f) for f in view.findings],
         )
+
+
+class RequestedExplanations(RunExplanations):
+    # How many of the requested findings don't fit in what may be explained now.
+    left_out: int

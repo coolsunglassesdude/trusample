@@ -52,6 +52,7 @@ from app.ingestion.storage import OriginalStorage
 from app.jobs.queue import JobFailure, JobKind, JobQueue
 from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
 from app.project_brain.transactions import transaction
+from app.usage import UsageLimits
 from app.workspace.service import MethodologyRef
 
 # Log IDs only: names, values and findings may be sensitive research information.
@@ -120,12 +121,14 @@ class DatasetRunService:
         mappings: VariableMappingService,
         research_sets: ResearchSetService,
         jobs: JobQueue,
+        usage: UsageLimits,
     ):
         self._session = session
         self._versions = versions
         self._mappings = mappings
         self._research_sets = research_sets
         self._jobs = jobs
+        self._usage = usage
 
     # Starting
 
@@ -246,6 +249,7 @@ class DatasetRunService:
         )
         self._session.add(run)
         self._jobs.add(self._session, VALIDATE_DATASET, {"run_id": str(run.id)})
+        self._usage.add_run(user_id)
         return run
 
     # Reading
@@ -667,7 +671,10 @@ def register_run_jobs(
         versions = DatasetVersionService(session, storage, settings, jobs)
         mappings = VariableMappingService(session, versions)
         research_sets = ResearchSetService(session, versions, mappings)
-        return DatasetRunService(session, versions, mappings, research_sets, jobs)
+        usage = UsageLimits(session, settings)
+        return DatasetRunService(
+            session, versions, mappings, research_sets, jobs, usage
+        )
 
     def run(session: Session, payload: dict) -> None:
         service(session).process(uuid.UUID(payload["run_id"]))

@@ -1010,6 +1010,41 @@ class Report(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class UsageKind(str, enum.Enum):
+    UPLOAD = "upload"  # also a file that is read again
+    ANALYSIS = "analysis"  # a validation run or a report
+    EXPLANATION = "explanation"  # its amount is the number of findings
+
+
+class UsageEvent(Base):
+    """Something that is limited per hour or day. ``app/usage.py`` counts and deletes it.
+
+    It refers to no project, so that deleting one doesn't start the count again.
+    """
+
+    __tablename__ = "usage_events"
+    __table_args__ = (
+        Index("ix_usage_events_user_id", "user_id", "kind", "created_at"),
+        Index("ix_usage_events_created_at", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[UsageKind] = mapped_column(_string_enum(UsageKind))
+    amount: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class UsageLock(Base):
+    """Its only row is locked while usage is counted, so that nobody else counts then."""
+
+    __tablename__ = "usage_lock"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+
 class RetiredNumber(Base):
     """The highest number that a deleted run or report had. See ``numbers.py``."""
 

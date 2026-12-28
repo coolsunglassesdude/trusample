@@ -461,6 +461,28 @@ uses the same key, client and reliability checks as the first endpoints.
 - Behind a proxy, start uvicorn with `--forwarded-allow-ips` and the proxy's address.
   Otherwise everyone seems to come from the same place.
 
+## How usage is limited
+
+`app/usage.py` limits what each person, and everyone together, may use. The numbers are
+settings; see `.env.example`.
+
+- Storage and projects are counted as they are now, so deleting something makes room. A
+  file belongs to whoever uploaded it, a report to whoever requested it, and a project to
+  each of its members.
+- Uploads, runs, reports and explained findings are counted in `usage_events`. It refers to
+  no project, so deleting one doesn't start the count again. Rows are deleted after a day.
+- "Per hour" and "per day" mean the last 60 minutes and the last 24 hours.
+- Reading a document again counts as an upload. Findings that Claude was never asked about,
+  or refused because of an outage, are given back.
+- If a request for explanations doesn't fit in what is left, as many findings as fit are
+  explained, those without an explanation first. The answer's `leftOut` counts the others.
+- Call the `add_` methods last in the transaction that saves the record. They lock the row
+  of `usage_lock`, so that simultaneous requests can't exceed a limit together.
+- A limit for everyone writes `Limit for everyone reached` to the log as an error. Watch
+  for it. Also set a spend limit at Anthropic, because these count findings and not money.
+- The first endpoints limit files and projects, but not runs or explanations. They don't
+  exist in production.
+
 ## How a project is deleted
 
 `DELETE /api/v1/projects/{id}` deletes a project with everything in it, and can't be undone

@@ -22,6 +22,7 @@ import type {
   ReportDetails,
   ReportSummary,
   ReportType,
+  RequestedExplanations,
   RequirementDecision,
   RequirementInput,
   ResearchDocument,
@@ -235,8 +236,13 @@ export interface ExplanationService {
   /**
    * Asks Claude to explain these findings and returns while it is still working. Call it only
    * when the researcher asks. Findings that already have an explanation get a new version.
+   * If the usage limit has no room for all of them, only as many as fit are explained.
    */
-  generate(projectId: string, runId: string, findingIds: string[]): Promise<RunExplanations>;
+  generate(
+    projectId: string,
+    runId: string,
+    findingIds: string[],
+  ): Promise<RequestedExplanations>;
   /** Attached to one version. Changes neither the explanation nor the finding. */
   giveFeedback(
     projectId: string,

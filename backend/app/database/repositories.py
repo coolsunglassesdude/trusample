@@ -59,6 +59,10 @@ class FileRepository:
     def __init__(self, session: Session):
         self._session = session
 
+    @property
+    def session(self) -> Session:
+        return self._session
+
     def get(self, project_id: uuid.UUID, file_id: uuid.UUID) -> ProjectFile | None:
         record = self._session.get(ProjectFile, file_id)
         return record if record and record.project_id == project_id else None

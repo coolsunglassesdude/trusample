@@ -119,7 +119,7 @@ export const createExplanations = (store: MockStore): ExplanationService => ({
           new Date(now).toISOString(),
         ),
       );
-      return selectExplanations(saved, projectId, runId);
+      return { ...selectExplanations(saved, projectId, runId), leftOut: 0 };
     }),
 
   giveFeedback: (projectId, explanationId, { rating, note }) =>

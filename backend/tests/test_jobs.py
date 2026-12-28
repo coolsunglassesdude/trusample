@@ -74,6 +74,40 @@ class Jobs:
             return session.get(Project, self.env.project_id).name
 
 
+    def do_together(self, threads, expected, work=lambda: None):
+        """Let two workers do all jobs, ``threads`` at the same time.
+
+        Every job waits until that many are running, so they overlap however slow the
+        computer is, and then ask for the next jobs at once. Returns who did each run.
+        """
+        runs = []
+        together = threading.Barrier(threads, timeout=20)
+
+        def wait_for_the_others():
+            runs.append(threading.current_thread())
+            work()
+            together.wait()  # raises, and so fails the job, if they don't come
+
+        def ended():
+            with self.sessions() as session:
+                statuses = set(session.scalars(select(Job.status)))
+            # More runs than jobs is a mistake that would leave some waiting forever.
+            return len(runs) > expected or statuses <= {
+                JobStatus.COMPLETED,
+                JobStatus.FAILED,
+            }
+
+        self.work = wait_for_the_others
+        workers = [self.worker(threads=threads, poll_seconds=0.01) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        wait_until(ended, seconds=60)
+        together.abort()
+        for worker in workers:
+            worker.stop()
+        return runs
+
+
 @pytest.fixture
 def jobs(env):
     return Jobs(env)
@@ -171,31 +205,13 @@ def test_a_job_that_always_stops_the_server_is_given_up(jobs):
 def test_two_workers_never_share_a_job(jobs):
     for _ in range(20):
         jobs.add()
-    lock, active, most = threading.Lock(), [], []
-
-    def work():
-        with lock:
-            active.append(1)
-            most.append(len(active))
-        time.sleep(0.02)
-        with lock:
-            active.pop()
-
-    jobs.work = work
-    workers = [jobs.worker(threads=2, poll_seconds=0.01) for _ in range(2)]
-    for worker in workers:
-        worker.start()
-
-    def finished():
-        with jobs.sessions() as session:
-            statuses = session.scalars(select(Job.status)).all()
-        return statuses.count(JobStatus.COMPLETED) == 20
-
-    wait_until(finished)
-    for worker in workers:
-        worker.stop()
-    assert jobs.runs == 20
-    assert max(most) > 1  # they did work at the same time
+    # Each worker has four threads, so both the threads of one and the two workers compete.
+    runs = jobs.do_together(4, expected=20)
+    # All are completed, so 20 runs mean one for each.
+    assert len(runs) == 20
+    with jobs.sessions() as session:
+        jobs_now = session.execute(select(Job.status, Job.attempts)).all()
+    assert jobs_now == [(JobStatus.COMPLETED, 1)] * 20
 
 
 def test_each_lane_has_its_own_workers(jobs):
@@ -289,7 +305,7 @@ def test_an_interrupted_job_does_not_block_its_user(jobs):
 def test_many_workers_never_do_two_jobs_of_one_user(jobs):
     for n in range(24):
         jobs.add(f"user {n % 3}")
-    lock, active, most, clashes = threading.Lock(), [], [], []
+    clashes = []
 
     def work():
         with jobs.sessions() as session:
@@ -298,22 +314,13 @@ def test_many_workers_never_do_two_jobs_of_one_user(jobs):
             ).all()
         if len(running) != len(set(running)):
             clashes.append(running)
-        with lock:
-            active.append(1)
-            most.append(len(active))
-        time.sleep(0.02)
-        with lock:
-            active.pop()
 
-    jobs.work = work
-    workers = [jobs.worker(threads=3, poll_seconds=0.01) for _ in range(2)]
-    for worker in workers:
-        worker.start()
-    wait_until(lambda: jobs.runs == 24, 30)
-    for worker in workers:
-        worker.stop()
+    # One job of each of the three users at a time.
+    runs = jobs.do_together(3, expected=24, work=work)
     assert clashes == []
-    assert 1 < max(most) <= 3
+    assert len(runs) == 24
+    with jobs.sessions() as session:
+        assert set(session.scalars(select(Job.status))) == {JobStatus.COMPLETED}
 
 
 def test_a_long_job_keeps_its_lease(jobs):

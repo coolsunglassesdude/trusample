@@ -8,6 +8,7 @@ from app.api.dependencies import CurrentUserId, FindingExplanationDep, OwnProjec
 from app.api.v1.explanation_schemas import (
     ExplanationInput,
     FeedbackInput,
+    RequestedExplanations,
     RunExplanations,
 )
 
@@ -29,10 +30,13 @@ def generate_explanations(
     user_id: CurrentUserId,
     explanations: FindingExplanationDep,
     body: ExplanationInput,
-) -> RunExplanations:
+) -> RequestedExplanations:
     """Costs money. Answers while Claude is still working."""
-    return RunExplanations.from_view(
-        explanations.request(project_id, run_id, body.finding_ids, user_id=user_id)
+    view, left_out = explanations.request(
+        project_id, run_id, body.finding_ids, user_id=user_id
+    )
+    return RequestedExplanations(
+        **dict(RunExplanations.from_view(view)), left_out=left_out
     )
 
 

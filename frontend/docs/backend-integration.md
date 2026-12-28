@@ -47,7 +47,7 @@ belongs to another project must fail with `not_found`.
 | Show affected rows | `validation.getAffectedRows` | Row numbers and unchanged values from the working copy |
 | Record a review status | `validation.setReviewStatus` | Stored apart from the finding, which must never change |
 | Read explanations | `explanations.get` | Read-only. Must never start a request to Claude |
-| Generate, retry or regenerate | `explanations.generate` | Only on the researcher's click; every success is a new version |
+| Generate, retry or regenerate | `explanations.generate` | Only on the researcher's click; every success is a new version. If a usage limit has no room for all findings, explain those that fit and count the others in `leftOut` |
 | Give feedback | `explanations.giveFeedback` | Attached to one explanation version |
 | List and read reports | `reports.list`, `reports.get` | Every version; details carry the summary and preview content |
 | Generate a report | `reports.generate` | Save the exact dataset, methodology and run; a repeat is a new version. Refuse AI report types without explanations |

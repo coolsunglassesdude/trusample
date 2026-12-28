@@ -114,6 +114,7 @@ function ExplanationWorkspace({
   const [params, setParams] = useQueryParams();
   const { submit, saving, failure } = useSubmission();
   const [confirming, setConfirming] = useState(false);
+  const [leftOut, setLeftOut] = useState(0);
   const showToast = useToast();
   const { run, findings, explanations } = data;
   const results = runHref(projectId, "results", run.id);
@@ -125,6 +126,7 @@ function ExplanationWorkspace({
   const completed = idsWith("completed");
   const generating = idsWith("generating").length > 0;
   const busy = saving || generating;
+  const submitted = findings.length - pending.length;
   const latest = explanations.flatMap((item) => item.versions.slice(0, 1));
   // The newest feedback counts, so regenerating does not drop a finding from the total.
   const toInvestigate = explanations.filter(
@@ -132,8 +134,16 @@ function ExplanationWorkspace({
   ).length;
 
   /** The only place that asks Claude for anything. Every caller is a button. */
-  const generate = (findingIds: string[]) =>
-    submit(() => services.explanations.generate(projectId, run.id, findingIds), onChange);
+  const generate = (findingIds: string[]) => {
+    setLeftOut(0);
+    return submit(
+      () => services.explanations.generate(projectId, run.id, findingIds),
+      ({ leftOut, ...next }) => {
+        setLeftOut(leftOut);
+        onChange(next);
+      },
+    );
+  };
 
   const selectedIndex = Math.max(
     0,
@@ -191,7 +201,7 @@ function ExplanationWorkspace({
               stats={[
                 {
                   label: "Findings submitted",
-                  value: findings.length - pending.length,
+                  value: submitted,
                   hint: `Of ${pluralize(findings.length, "finding")}`,
                 },
                 { label: "Explanations generated", value: latest.length },
@@ -214,7 +224,7 @@ function ExplanationWorkspace({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-72">
                   {generating
-                    ? `Explaining the findings: ${completed.length + failed.length} of ${findings.length} finished.`
+                    ? `Explaining the findings: ${completed.length + failed.length} of ${submitted} finished.`
                     : describeNextStep(pending.length, failed.length)}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -245,8 +255,14 @@ function ExplanationWorkspace({
               {generating && (
                 <ProgressBar
                   label="Explanation progress"
-                  value={(completed.length + failed.length) / findings.length}
+                  value={(completed.length + failed.length) / submitted}
                 />
+              )}
+              {leftOut > 0 && (
+                <p role="status" className="text-gray-600">
+                  {pluralize(leftOut, "finding")} did not fit in the limit for explanations and{" "}
+                  {leftOut === 1 ? "was" : "were"} not sent to Claude. Try again later for the rest.
+                </p>
               )}
               {failure && <InlineError>{failure}</InlineError>}
             </div>
