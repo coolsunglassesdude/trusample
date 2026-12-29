@@ -85,7 +85,7 @@ class Accounts:
         return re.search(rf"{page}[\w-]+#([\w-]{{43}})\n", self.sent[-1].text)[1]
 
     def sign_up(self, email=ANA, password=PASSWORD, status=204, name="Ana", **options):
-        body = {"name": name, "email": email, "password": password, "termsVersion": 1}
+        body = {"name": name, "email": email, "password": password, "termsVersion": 2}
         return self.post("sign-up", status, **{**body, **options})
 
     def account(self, email=ANA, password=PASSWORD):
@@ -704,17 +704,17 @@ def test_the_accepted_terms_are_recorded(accounts):
     with accounts.sessions() as session:
         [sign_up] = session.scalars(select(AccountEmail))
         accepted = sign_up.terms_accepted_at
-    assert sign_up.terms_version == 1
+    assert sign_up.terms_version == 2
     # The account is confirmed with a second link, later than the terms were accepted.
     accounts.post("resend-verification", email=ANA)
     accounts.confirm(accounts.link())
     with accounts.sessions() as session:
         [account] = session.scalars(select(Account))
-    assert (account.terms_version, account.terms_accepted_at) == (1, accepted)
+    assert (account.terms_version, account.terms_accepted_at) == (2, accepted)
     assert account.created_at > accepted
 
 
-@pytest.mark.parametrize("version", [0, 2])
+@pytest.mark.parametrize("version", [1, 3])
 def test_nobody_accepts_terms_they_have_not_seen(accounts, version):
     error = accounts.sign_up(termsVersion=version, status=409)
     assert error == {

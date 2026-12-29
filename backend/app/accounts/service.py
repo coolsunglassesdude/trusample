@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 SEND_EMAIL = "send_account_email"
 # The frontend's terms-of-service.tsx. Increase both numbers when the terms change.
-TERMS_VERSION = 1
+TERMS_VERSION = 2
 # How long a sign-up can still be confirmed with a new link.
 _PENDING = timedelta(days=7)
 DEVICE_DAYS = 180

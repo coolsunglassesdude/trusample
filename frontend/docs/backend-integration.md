@@ -116,12 +116,14 @@ not shown.
 ## Privacy, terms and AI consent
 
 - `/privacy` and `/terms` are in `src/components/legal`. What only the operator knows, such as the
-  legal name and the contact address, is in `operator.ts`. Both pages call themselves drafts, mark
-  what is missing and stay out of search engines until every detail there is filled in.
+  legal name and the contact address, is in `operator.ts`. Both pages leave out what is missing
+  there, and stay out of search engines until nothing is.
 - The texts describe what the code does. Change them together with what is stored, sent or deleted.
-- Signing up requires accepting the terms. The backend records the version and refuses any other
-  than its own, so `TERMS_VERSION` in `terms-of-service.tsx` and in `backend/app/accounts/service.py`
-  must match. People with an account are not asked again when it changes.
+- Signing up requires confirming the minimum age and accepting the terms, with one checkbox. The
+  terms contain the age too, so only their version is sent. The backend records it and refuses any
+  other than its own, so `TERMS_VERSION` in `terms-of-service.tsx` and in
+  `backend/app/accounts/service.py` must match. People with an account are not asked again when it
+  changes.
 - Before the first explanation, `ai-consent-dialog.tsx` shows what is sent to Anthropic and asks for
   consent. The backend records it and refuses requests without it, so the dialog protects nothing on
   its own. `AI_DISCLOSURE_VERSION` in `ai-disclosure.tsx` and `CONSENT_VERSION` in

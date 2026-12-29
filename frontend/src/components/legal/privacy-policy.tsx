@@ -1,8 +1,9 @@
 import { routes } from "@/navigation/routes";
-import { Detail, LegalLink, LegalList, LegalPage, LegalSection } from "./legal-page";
+import { ContactEmail, LegalLink, LegalList, LegalPage, LegalSection } from "./legal-page";
+import { operator, operatorIdentity } from "./operator";
 
 /** Increase it whenever the meaning of the text below changes. */
-const PRIVACY_VERSION = 2;
+const PRIVACY_VERSION = 3;
 
 /**
  * Describes what the code does. Whoever changes what is stored, sent or deleted, or for how long,
@@ -15,254 +16,241 @@ export function PrivacyPolicy() {
       version={PRIVACY_VERSION}
       intro={
         <p>
-          This policy explains what TruSample stores, what it sends to other companies, how long it
-          is kept and what you can do about it. The demo on this website is different: it runs in
-          your browser and sends nothing that you enter or upload.
+          This policy explains what TruSample collects, who receives it, how long it is kept and
+          what you can do about it. The demo is different: it runs in your browser and sends us
+          nothing that you enter or upload.
         </p>
       }
     >
       <LegalSection title="Who is responsible">
         <p>
-          TruSample is operated by <Detail name="legalName" missing="legal name" />,{" "}
-          <Detail name="postalAddress" missing="postal address" />,{" "}
-          <Detail name="country" missing="country" />. You can reach us about privacy at{" "}
-          <Detail name="contactEmail" missing="contact email" />.
+          TruSample is operated from {operator.country}.{" "}
+          {operatorIdentity && `The operator is ${operatorIdentity}. `}
+          For privacy questions, write to <ContactEmail />.
         </p>
       </LegalSection>
 
-      <LegalSection title="What TruSample stores">
+      <LegalSection title="What we collect and why">
         <LegalList>
           <li>
-            <strong>Registration:</strong> your name, your email address, when the account was
-            created, when you last signed in, and which version of the Terms of Service you accepted
-            and when.
+            <strong>Account:</strong> your name, email address, password, sign-in times and the
+            terms you accepted. We use them to create your account, sign you in and email you about
+            it. Your password is stored only as a hash, so we cannot read it.
           </li>
           <li>
-            <strong>Password:</strong> only a hash made with scrypt. The password itself is not stored,
-            so we cannot tell it to you.
+            <strong>Datasets and research documents:</strong> the original files and their names,
+            the text read from documents, and a prepared copy of each dataset&apos;s rows. We use
+            them to show and check your data.
           </li>
           <li>
-            <strong>Sign-in:</strong> hashes of the keys in your cookies and in the links we email,
-            and when they expire. To stop someone from guessing passwords, sign-in attempts and
-            requested emails are counted with a hash of the email address and of the IP address.
-            Such a hash is not anonymous, because someone who knows an address can calculate it.
+            <strong>Projects and experiments:</strong> names, descriptions, methodology
+            requirements, matched columns and your decisions. We use them to check your data against
+            your methodology.
           </li>
           <li>
-            <strong>Research files:</strong> the original datasets and documents you upload, with
-            their file names, the text read from documents, and a prepared copy of the rows of each
-            dataset, which is used to show and check them.
+            <strong>Results:</strong> validation findings with values from your data, reviews,
+            notes, AI explanations, your feedback on them, and reports. We use them to show you what
+            was found.
           </li>
           <li>
-            <strong>Project information:</strong> names and descriptions of projects and experiments,
-            methodology requirements, how columns were matched to them, and your decisions about
-            them.
+            <strong>Activity and usage:</strong> who did what in a project and when, and how much
+            you recently uploaded, checked or had explained. We use them for the project history and
+            the usage limits.
           </li>
           <li>
-            <strong>Validation and reports:</strong> validation runs, findings with their evidence
-            from your data, reviews, notes, explanations, feedback on them and reports.
+            <strong>Technical information:</strong> the server log holds the IP address, time and
+            address of each request. Sign-in attempts and requested emails are counted with hashes
+            of your email and IP address, which are not anonymous. We use this to find errors and
+            protect accounts.
           </li>
           <li>
-            <strong>Activity and usage:</strong> what was done in a project, when and by which
-            account, and how much you uploaded, validated and had explained recently, to apply the
-            usage limits.
-          </li>
-          <li>
-            <strong>AI consent:</strong> which version of the information you agreed to, when, and
-            when you withdrew it.
-          </li>
-          <li>
-            <strong>Server log:</strong> the IP address, time and address of each request, and
-            technical events with random IDs instead of names.
+            <strong>AI consent:</strong> which text you agreed to, when, and when you withdrew it.
+            We use it to respect your choice.
           </li>
         </LegalList>
-        <p>
-          We use this to provide TruSample, to protect accounts and to keep the service working. The
-          legal basis is: <Detail name="legalBasis" missing="legal basis for each use" />.
-        </p>
+        {operator.legalBasis && <p>The legal basis for these uses is: {operator.legalBasis}</p>}
       </LegalSection>
 
       <LegalSection title="Please leave out personal information">
         <p>
-          TruSample checks research data. It does not need to know who the people in it are. Do not
-          upload names, contact details, patient identifiers or other information that identifies
-          patients or research participants, and do not put it into names, descriptions or notes.
-          TruSample does not detect, remove or anonymize it.
+          Do not upload or enter names, contact details, patient identifiers or anything else that
+          identifies patients or research participants. TruSample does not detect, remove or
+          anonymize it.
         </p>
       </LegalSection>
 
-      <LegalSection title="Cookies and storage in your browser">
+      <LegalSection title="Cookies and browser storage">
         <LegalList>
           <li>
             <strong>trusample_session</strong> keeps you signed in, for up to 14 days or until you
             sign out.
           </li>
           <li>
-            <strong>trusample_device</strong> recognizes a browser you signed in with before, for 180
-            days, so that failed attempts of strangers do not lock you out.
+            <strong>trusample_device</strong> recognizes your browser for 180 days, so that failed
+            attempts of strangers do not lock you out.
           </li>
-          <li>Your browser remembers whether you collapsed the sidebar.</li>
+          <li>Your browser also remembers whether you collapsed the sidebar.</li>
           <li>
-            The demo keeps its data, including files you add to it, in your browser. It is deleted
-            when you exit the demo. If you only close the tab, files you added stay in your browser
-            until the demo is used again at least a day later.
+            The demo keeps its data in your browser and deletes it when you exit. If you only close
+            the tab, files you added stay until the demo is used again at least a day later.
           </li>
         </LegalList>
         <p>
-          On a secure address, the names of both cookies start with <strong>__Host-</strong>. The
-          application contains no advertising, tracking or analytics.
+          On a secure address, both cookie names start with <strong>__Host-</strong>. TruSample
+          contains no advertising, tracking or analytics.
         </p>
       </LegalSection>
 
-      <LegalSection title="AI explanations and Anthropic">
-        <p>
-          Validation runs on the TruSample server. Only AI explanations use an external provider: Claude, an
-          AI model of Anthropic, a company in the United States. TruSample asks for your consent
-          before your first request, and sends nothing without it.
-        </p>
-        <p>
-          <strong>These are sent</strong> for the findings you choose:
-        </p>
-        <LegalList>
-          <li>the names of the project and the experiment</li>
-          <li>
-            the confirmed requirements of the methodology, with the page or section they come from
-          </li>
-          <li>
-            each finding with its title, description, rule, column, variable, row numbers and
-            evidence, which quotes values from the dataset
-          </li>
-          <li>related passages from your research documents, with the page or section</li>
-        </LegalList>
-        <p>
-          <strong>These are not added:</strong> whole files, file names, your name, your email
-          address and your account ID. However, if names or other personal details are written in the
-          values or texts above, they are sent with them.
-        </p>
-        <p>
-          <strong>At Anthropic:</strong> according to its published information, which we checked in
-          December 2026, Anthropic normally deletes requests and answers within 30 days. It can keep
-          content that was flagged as a violation of its usage policy for up to 2 years, and the
-          related safety scores for up to 7 years. It does not train its models with content sent
-          under its commercial terms. The data can be processed in different countries and is stored
-          in the United States. Read more in{" "}
-          <LegalLink href="https://privacy.claude.com/en/articles/7996866">
-            how long Anthropic keeps data
-          </LegalLink>{" "}
-          and in its{" "}
-          <LegalLink href="https://www.anthropic.com/legal/commercial-terms">
-            commercial terms
-          </LegalLink>
-          .
-        </p>
-        <p>
-          <strong>Your consent</strong> is saved with your account, the date and the version of the
-          information you saw. If that information changes, you are asked again. You can withdraw your
-          consent on the <LegalLink href={routes.account}>Account page</LegalLink>. Findings that have
-          not been sent yet are then not sent. What Anthropic has already received cannot be called
-          back, and explanations that exist already stay in the project.
-        </p>
-        <p>
-          The consent is personal. In a shared project, another member who has agreed can request
-          explanations for the data of that project, including data that you added.
-        </p>
-      </LegalSection>
-
-      <LegalSection title="Who else receives data">
+      <LegalSection title="Who receives information">
         <LegalList>
           <li>
             <strong>Members of a project</strong> can see everything in it.
           </li>
           <li>
-            <strong>Hosting:</strong> the server with the database and files is run by{" "}
-            <Detail name="hosting" missing="hosting provider and country" />.
+            <strong>Hosting provider:</strong> it runs the server and stores the website, database
+            and files.
+            {operator.hosting && ` It is ${operator.hosting}.`}
           </li>
           <li>
-            <strong>Email:</strong> messages about your account, with your address and a link or
-            notice, are delivered by{" "}
-            <Detail name="emailProvider" missing="email provider and country" />.
+            <strong>Email provider:</strong> emails about your account are delivered by{" "}
+            {operator.emailProvider}. It receives your email address and the message, but not
+            your name or anything from your projects.
           </li>
           <li>
-            <strong>Anthropic</strong> receives what is described above, only for AI explanations.
+            <strong>Anthropic</strong>, a company in the United States, receives parts of your
+            research data if you use AI explanations.
           </li>
         </LegalList>
       </LegalSection>
 
-      <LegalSection title="How long data is kept">
+      <LegalSection title="AI explanations and Anthropic">
+        <p>
+          Validation runs on the TruSample server. AI explanations are written by Claude, an AI
+          model of Anthropic. TruSample asks for your consent first and sends nothing without it.
+        </p>
+        <p>For the findings you choose, TruSample sends:</p>
         <LegalList>
-          <li>Your account and projects are kept until you delete them.</li>
-          <li>A sign-up that is never confirmed expires after 7 days.</li>
-          <li>
-            Links in emails expire after 24 hours, and links for a new password after 1 hour.
-          </li>
-          <li>
-            Sign-in attempts count for up to 1 hour, and usage for up to 1 day. Records of finished
-            background work, which contain random IDs, are kept for 30 days.
-          </li>
-          <li>
-            Expired records are removed by a cleanup that runs once a day while the server is
-            running.
-          </li>
-          <li>
-            Server logs are kept for <Detail name="logRetention" missing="period" />.
-          </li>
-          <li>
-            Backups are kept for <Detail name="backupRetention" missing="period" />. Deleted data
-            stays in them until they expire.
-          </li>
+          <li>the names of the project and the experiment</li>
+          <li>confirmed methodology requirements, with their page or section</li>
+          <li>the findings, including row numbers and values quoted from your dataset</li>
+          <li>related passages from your research documents, with their page or section</li>
         </LegalList>
+        <p>
+          It does not add whole files, file names, your name, your email address or your account ID.
+          Personal details written in the texts or values above are sent with them.
+        </p>
+        <p>
+          You can withdraw your consent on the{" "}
+          <LegalLink href={routes.account}>Account page</LegalLink>. Nothing more is then sent, but
+          what Anthropic has received cannot be called back, and existing explanations stay in the
+          project. In a shared project, another member who has agreed can request explanations that
+          include data you added.
+        </p>
       </LegalSection>
 
-      <LegalSection title="Deleting data">
+      <LegalSection title="Other countries">
         <p>
-          You can delete a document that no validation run refers to, and a whole project with
-          everything in it. On the <LegalLink href={routes.account}>Account page</LegalLink> you can
-          delete your account. This cannot be undone. It deletes:
+          TruSample is operated from {operator.country}. Resend and Anthropic store data in
+          the United States, and Anthropic can process it in other countries too. Where the database
+          and files are stored depends on the hosting provider.
         </p>
+        {operator.transferSafeguards && <p>{operator.transferSafeguards}</p>}
+      </LegalSection>
+
+      <LegalSection title="How long information is kept">
         <LegalList>
-          <li>your registration, sign-in and consent records</li>
           <li>
-            every project that only you can open, with its files, results, explanations and reports
+            <strong>Account and projects:</strong> until you delete them.
+          </li>
+          <li>
+            <strong>Sign-ups that are not confirmed:</strong> 7 days.
+          </li>
+          <li>
+            <strong>Links in emails:</strong> 24 hours, or 1 hour for a new password.
+          </li>
+          <li>
+            <strong>Counted sign-in attempts and emails:</strong> 1 hour.
+          </li>
+          <li>
+            <strong>Usage counts:</strong> 1 day.
+          </li>
+          <li>
+            <strong>Records of finished background work, with random IDs:</strong> 30 days.
+          </li>
+          {operator.logRetention && (
+            <li>
+              <strong>Server logs:</strong> {operator.logRetention}.
+            </li>
+          )}
+          {operator.backupRetention && (
+            <li>
+              <strong>Backups:</strong> {operator.backupRetention}.
+            </li>
+          )}
+          <li>
+            <strong>Emails at Resend:</strong> 30 days.
+          </li>
+          <li>
+            <strong>Data at Anthropic:</strong> normally up to 30 days. Content flagged as misuse
+            can be kept for up to 2 years, and its safety scores for up to 7 years. Anthropic does
+            not train its models with it.
           </li>
         </LegalList>
         <p>
-          Records are deleted immediately and files shortly afterwards. If a file cannot be deleted
-          then, TruSample tries again every day.
+          A daily cleanup removes expired records from the database. It does not cover server logs
+          or backups, so data can stay in them for longer.
         </p>
-        <p>These remain after you delete your account:</p>
+        <p>
+          The information about Resend and Anthropic comes from their own pages, checked in December
+          2026:{" "}
+          <LegalLink href="https://resend.com/docs/knowledge-base/account-quotas-and-limits">
+            how long Resend keeps emails
+          </LegalLink>
+          ,{" "}
+          <LegalLink href="https://privacy.claude.com/en/articles/7996866">
+            how long Anthropic keeps data
+          </LegalLink>{" "}
+          and{" "}
+          <LegalLink href="https://www.anthropic.com/legal/commercial-terms">
+            Anthropic&apos;s commercial terms
+          </LegalLink>
+          .
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Deleting your data">
+        <p>
+          You can delete documents that no validation run uses, whole projects, and your account on
+          the{" "}
+          <LegalLink href={routes.account}>Account page</LegalLink>. Deleting your account also
+          deletes every project that only you can open. This cannot be undone.
+        </p>
+        <p>
+          Records are deleted from the database immediately and files shortly afterwards. These
+          remain:
+        </p>
         <LegalList>
           <li>
-            Projects with other members stay for them, including what you added. Your work there is
-            marked with a random ID, and TruSample no longer stores whose it was.
+            shared projects, including what you added, marked with a random ID instead of your name
           </li>
           <li>
-            Usage counts and records of finished background work, with random IDs, until they
-            expire.
+            counted attempts, usage counts and records of background work, until they expire
           </li>
-          <li>Copies in server logs and backups, until they expire.</li>
-          <li>
-            What was sent to Anthropic, for the periods above, and emails that were already sent.
-          </li>
+          <li>copies in server logs and backups, which TruSample itself does not remove</li>
+          <li>what Resend and Anthropic have already received, for the periods above</li>
         </LegalList>
       </LegalSection>
 
       <LegalSection title="How data is protected">
         <LegalList>
-          <li>Every request for a project checks that you are a member of it.</li>
-          <li>
-            Passwords, cookie keys and email links are stored as hashes, and scripts cannot read the
-            cookies.
-          </li>
+          <li>Only members of a project can open it.</li>
+          <li>Passwords, cookie keys and email links are stored as hashes.</li>
           <li>Repeated sign-in attempts are limited.</li>
           <li>
-            The server first checks an uploaded file&apos;s type and size, and whether it is damaged.
-            A separate process with a time limit then reads its contents. After that, TruSample works
-            with what this process saved: the text of a document, or a prepared copy of a
-            dataset&apos;s rows. Both are stored with the project and deleted with it.
+            Every upload is read in a separate process with a time limit. TruSample then works with
+            the saved text or prepared copy, and the original file stays unchanged.
           </li>
-          <li>
-            A public TruSample server does not start with addresses that lack HTTPS, which protects
-            data on its way.
-          </li>
+          <li>A public TruSample server only starts with HTTPS addresses.</li>
         </LegalList>
         <p>
           TruSample itself does not encrypt stored files or the database. Whether the storage is
@@ -271,23 +259,32 @@ export function PrivacyPolicy() {
       </LegalSection>
 
       <LegalSection title="Your rights">
+        <p>In TruSample you can:</p>
+        <LegalList>
+          <li>see your name and email address</li>
+          <li>download your original files and reports</li>
+          <li>delete your projects and your account</li>
+          <li>withdraw your AI consent</li>
+        </LegalList>
         <p>
-          In TruSample you can see your name and email address, download your original files and
-          reports, delete your data as described above, and withdraw your AI consent.
+          For anything else, such as correcting your name, getting a copy of your information or
+          making a complaint, write to <ContactEmail />. Please use the email address
+          of your account. We may have to check that the account is yours.
         </p>
         <p>
-          Depending on where you live, you may also have the right to receive a copy of your
-          information, to have it corrected, deleted or limited, to object to its use, and to complain
-          to a data protection authority. TruSample has no button for changing your name or email
-          address or for a complete copy, so please write to{" "}
-          <Detail name="contactEmail" missing="contact email" />.
+          The law may give you further rights.
         </p>
       </LegalSection>
 
-      <LegalSection title="Age and countries">
+      <LegalSection title="Age and availability">
         <p>
-          TruSample is meant for people aged <Detail name="minimumAge" missing="minimum age" /> or
-          older in: <Detail name="servedCountries" missing="countries" />.
+          You must be at least {operator.minimumAge} years old to use TruSample. Anyone
+          younger may not create or use an account. You confirm your age when you sign up, but
+          TruSample does not check it. If you believe that someone younger has an account, write
+          to <ContactEmail />.
+        </p>
+        <p>
+          At first, TruSample is only offered in {operator.servedCountries}.
         </p>
       </LegalSection>
 

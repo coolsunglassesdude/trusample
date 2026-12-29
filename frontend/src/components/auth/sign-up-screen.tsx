@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useId, useState } from "react";
+import { operator } from "@/components/legal/operator";
 import { TERMS_VERSION } from "@/components/legal/terms-of-service";
 import { Field, TextInput } from "@/components/shared/form";
 import { routes } from "@/navigation/routes";
@@ -22,7 +23,9 @@ export function SignUpScreen() {
   const nameError = name.trim() ? undefined : "Enter your name.";
   const emailError = findEmailError(email);
   const passwordError = findNewPasswordError(password);
-  const termsError = accepted ? undefined : "Accept the terms to create an account.";
+  const termsError = accepted
+    ? undefined
+    : "Confirm your age and accept the terms to create an account.";
 
   return (
     <AuthCard
@@ -106,7 +109,8 @@ function TermsField({ accepted, onChange, error }: TermsFieldProps) {
           className="mt-0.5 size-4 shrink-0 accent-brand"
         />
         <span>
-          I accept the <LegalLink href={routes.terms}>Terms of Service</LegalLink> and have read the{" "}
+          I am at least {operator.minimumAge} years old, accept the{" "}
+          <LegalLink href={routes.terms}>Terms of Service</LegalLink> and have read the{" "}
           <LegalLink href={routes.privacy}>Privacy Policy</LegalLink>.
         </span>
       </label>

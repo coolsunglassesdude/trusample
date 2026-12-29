@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/shared/logo";
 import { routes } from "@/navigation/routes";
-import { isDraft, operator, type OperatorDetail } from "./operator";
+import { operator } from "./operator";
 
 interface LegalPageProps {
   title: string;
@@ -22,18 +22,9 @@ export function LegalPage({ title, version, intro, children }: LegalPageProps) {
       <main className="mt-10 text-base text-pretty">
         <h1 className="text-3xl font-extrabold tracking-tight">{title}</h1>
         <p className="mt-2 text-sm text-muted">
-          Version {version}, in force from{" "}
-          <Detail name="effectiveDate" missing="date" />
+          Version {version},{" "}
+          {operator.effectiveDate ? `in force from ${operator.effectiveDate}` : "not in force yet"}
         </p>
-        {isDraft && (
-          <p
-            role="note"
-            className="mt-6 rounded-lg border border-warning-line bg-warning-soft px-4 py-3"
-          >
-            <strong>This is a draft.</strong> The marked details are still missing, and the text has
-            not been legally reviewed.
-          </p>
-        )}
         <div className="mt-6 space-y-3">{intro}</div>
         <div className="mt-10 space-y-10">{children}</div>
       </main>
@@ -55,7 +46,7 @@ export function LegalPage({ title, version, intro, children }: LegalPageProps) {
 export function LegalSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-xl font-bold">{title}</h2>
+      <h2 className="text-xl font-bold text-brand">{title}</h2>
       {children}
     </section>
   );
@@ -65,13 +56,8 @@ export function LegalList({ children }: { children: ReactNode }) {
   return <ul className="list-disc space-y-2 pl-5">{children}</ul>;
 }
 
-/** A detail that only the operator knows. While it is unknown, `missing` says what is. */
-export function Detail({ name, missing }: { name: OperatorDetail; missing: string }) {
-  const value = operator[name];
-  if (value !== null) return value;
-  return (
-    <mark className="rounded-sm bg-warning-line px-1 text-ink">[{missing} to be added]</mark>
-  );
+export function ContactEmail() {
+  return <LegalLink href={`mailto:${operator.contactEmail}`}>{operator.contactEmail}</LegalLink>;
 }
 
 export function LegalLink({ href, children }: { href: string; children: ReactNode }) {
