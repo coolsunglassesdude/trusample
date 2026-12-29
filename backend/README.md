@@ -491,10 +491,41 @@ settings; see `.env.example`.
 - All records go in one transaction. The tables are found by following foreign keys that
   are never empty, so a new table is included by itself.
 - A background job then deletes the project's folder in the storage directory. Keep every
-  file of a project in that folder.
+  file of a project in that folder. If a file stays in use, the daily cleanup tries again.
+  A single document's file is deleted the same way.
 - `retired_numbers` remembers the highest run and report numbers that were deleted, because
   a downloaded PDF may still name them. Get new numbers from `database/numbers.py`.
 - A job that is still working on the project finds nothing to save its result to.
+
+## How an account is deleted
+
+`POST /api/v1/auth/delete-account` needs the password again (`accounts/deletion.py`), at most
+10 times per 15 minutes and account.
+
+- Projects without another member are deleted as above. Shared ones stay with all their
+  files, and only the membership goes. What the person did in them stays marked with an ID
+  that leads to nobody.
+- The request repeats how many projects the person was told will be deleted and will stay
+  (`GET /api/v1/auth/account`). If that is different now, nothing is deleted.
+- Everything goes in one transaction, or nothing does. It starts with an UPDATE of the
+  account that changes nothing. On SQLite that makes every other change wait, so nothing
+  can change between looking and deleting. Creating a project starts the same way, so none
+  is made for an account that is gone.
+- Usage records stay until they expire, so that signing up again doesn't start the limits
+  for everyone again.
+
+## How expired records are cleaned up
+
+`app/cleanup.py` adds a `clean_up` job once per day (UTC). Every server checks for it when
+it starts and every hour. The job's ID follows from the date, so the database refuses a
+second one.
+
+- It deletes sign-ups after 7 days, expired sessions and known browsers, sign-in attempts
+  after 1 hour, and usage records after 1 day. Expired records can't be used in the
+  meantime either.
+- It starts failed deletions of files again. A file is only deleted if no record refers to
+  it any more, and trying again is harmless.
+- Doing it twice is harmless, which could happen if a server freezes.
 
 ## How background jobs work
 

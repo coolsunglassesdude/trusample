@@ -3,14 +3,15 @@
 import hashlib
 import ipaddress
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.accounts.errors import TooManyAttemptsError
+from app.accounts.errors import NotAvailableError, TooManyAttemptsError
 from app.database.models import AccountAttempt, utc_now
 
 _KEPT = timedelta(hours=1)  # the longest window
@@ -71,6 +72,11 @@ def confirmation_limits(token: str, address: str) -> list[Limit]:
     ]
 
 
+def deletion_limits(user_id: str) -> list[Limit]:
+    """Whoever uses an open browser of someone else must not guess the password."""
+    return [Limit(_key("delete-account", user_id), 10)]
+
+
 def email_limits(email: str, address: str, device: str | None) -> list[Limit]:
     if device:
         return [Limit(_key("email-with", device), 5)]
@@ -85,11 +91,7 @@ def record(
     session: Session, limits: Sequence[Limit], window: Window
 ) -> list[uuid.UUID]:
     """Count this attempt, or refuse it. Commits. Returns the IDs of what was added."""
-    session.execute(
-        delete(AccountAttempt)
-        .where(AccountAttempt.created_at < utc_now() - _KEPT)
-        .execution_options(synchronize_session=False)
-    )
+    delete_old_attempts(session)
     # Added before counting, so that simultaneous attempts see each other.
     added = [AccountAttempt(id=uuid.uuid4(), key=limit.key) for limit in limits]
     session.add_all(added)
@@ -113,6 +115,39 @@ def record(
             )
     session.rollback()  # ends the reading
     return ids
+
+
+def forget(
+    session: Session, ids: Collection[uuid.UUID] = (), keys: Collection[str] = ()
+) -> None:
+    """Without committing."""
+    session.execute(
+        delete(AccountAttempt)
+        .where(or_(AccountAttempt.id.in_(ids), AccountAttempt.key.in_(keys)))
+        .execution_options(synchronize_session=False)
+    )
+
+
+@contextmanager
+def uncounted_if_busy(
+    session: Session, attempts: Collection[uuid.UUID]
+) -> Iterator[None]:
+    """Forget the attempts if the password could not be checked at all."""
+    try:
+        yield
+    except NotAvailableError:
+        forget(session, attempts)
+        session.commit()
+        raise
+
+
+def delete_old_attempts(session: Session) -> int:
+    """Delete what no limit counts any more, without committing."""
+    return session.execute(
+        delete(AccountAttempt)
+        .where(AccountAttempt.created_at < utc_now() - _KEPT)
+        .execution_options(synchronize_session=False)
+    ).rowcount
 
 
 def _key(*parts: str) -> str:

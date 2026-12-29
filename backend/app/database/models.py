@@ -807,7 +807,7 @@ class RunFinding(Base):
     rows: Mapped[list] = mapped_column(JSON)  # all of them, numbered as in the file
     evidence: Mapped[list] = mapped_column(JSON)  # pairs of a label and a value
     requirement_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("document_requirements.id")
+        ForeignKey("document_requirements.id"), index=True
     )
 
 

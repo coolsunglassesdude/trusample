@@ -98,6 +98,9 @@ should also check that the content matches the extension, which the frontend doe
 - The app screens open without a session, but show "Sign in to continue" with a link instead of data.
   The backend checks every request, so nothing depends on the screens.
 - "Sign Out" in the header ends the session and loads `/sign-in` afresh, so no data stays on screen.
+- `/account` shows the name and address, and deletes the account after asking for the password. It
+  sends back the numbers of projects it showed. If they have changed, nothing is deleted, and the
+  dialog shows the new ones. Afterwards the landing page is loaded afresh.
 - Links in emails open two pages of the backend, which confirm an address or set a new password.
   They need no screens here.
 - Both sides ask for at least 8 characters in a password.

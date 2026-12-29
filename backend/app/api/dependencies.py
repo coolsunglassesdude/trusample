@@ -8,6 +8,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.accounts import cookies
+from app.accounts.deletion import AccountDeletionService
 from app.accounts.limits import Client, network_of
 from app.accounts.service import AccountService, account_of
 from app.checks.service import DatasetRunService
@@ -159,14 +160,23 @@ def get_ingestion_service(
     )
 
 
-def get_project_service(session: SessionDep, usage: UsageDep) -> ProjectService:
-    return ProjectService(session, usage)
+def get_project_service(
+    settings: SettingsDep, session: SessionDep, usage: UsageDep
+) -> ProjectService:
+    needs_account = settings.auth_mode == "accounts"
+    return ProjectService(session, usage, needs_account=needs_account)
 
 
 def get_project_deletion_service(
     request: Request, session: SessionDep
 ) -> ProjectDeletionService:
     return ProjectDeletionService(session, request.app.state.jobs)
+
+
+def get_account_deletion_service(
+    session: SessionDep, projects: "ProjectDeletionDep"
+) -> AccountDeletionService:
+    return AccountDeletionService(session, projects)
 
 
 def get_experiment_service(session: SessionDep) -> ExperimentService:
@@ -319,6 +329,9 @@ IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ProjectDep = Annotated[ProjectService, Depends(get_project_service)]
 ProjectDeletionDep = Annotated[
     ProjectDeletionService, Depends(get_project_deletion_service)
+]
+AccountDeletionDep = Annotated[
+    AccountDeletionService, Depends(get_account_deletion_service)
 ]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
 MethodologyDep = Annotated[MethodologyService, Depends(get_methodology_service)]

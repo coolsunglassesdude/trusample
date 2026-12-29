@@ -563,6 +563,42 @@ def test_usage_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     engine.dispose()
 
 
+def test_the_finding_index_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    """In both directions also after stopping between the change and its record."""
+    url = f"sqlite:///{(tmp_path / 'index.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0022")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        _add_old_project(session)
+        session.commit()
+    _, before = _contents(engine)
+
+    def indexes():
+        return {index["name"] for index in inspect(engine).get_indexes("run_findings")}
+
+    def forget_the_last_step(version):
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE alembic_version SET version_num = :v"), {"v": version}
+            )
+
+    others = indexes()
+    for _ in range(2):
+        command.upgrade(config, "0023")
+        assert indexes() - others == {"ix_run_findings_requirement_id"}
+        assert _contents(engine)[1] == before
+        forget_the_last_step("0022")
+    forget_the_last_step("0023")
+    for _ in range(2):
+        command.downgrade(config, "0022")
+        assert indexes() == others
+        assert _contents(engine)[1] == before
+        forget_the_last_step("0023")
+    engine.dispose()
+
+
 def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'devices.db').as_posix()}"
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)

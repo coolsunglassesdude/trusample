@@ -7,7 +7,7 @@ which requirements of a methodology document may drive validation, and verifies 
 import logging
 import uuid
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import BinaryIO
 
@@ -41,6 +41,7 @@ from app.ingestion.service import IngestionService
 from app.ingestion.storage import OriginalStorage
 from app.ingestion.validation import check_upload
 from app.jobs.queue import JobFailure, JobKind, JobQueue
+from app.project_brain.deletion import discard_patiently
 from app.project_brain.errors import ConflictError, NotFoundError
 from app.project_brain.transactions import transaction
 from app.usage import UsageLimits
@@ -49,6 +50,7 @@ from app.usage import UsageLimits
 logger = logging.getLogger(__name__)
 
 PROCESS_DOCUMENT = "process_document"
+DELETE_DOCUMENT_FILE = "delete_document_file"
 # As in the frontend. Research context may also be data.
 FORMATS = {
     DocumentCategory.METHODOLOGY: ("pdf", "docx", "txt"),
@@ -233,8 +235,10 @@ class DocumentService:
             self._record(
                 ActivityType.DOCUMENT_DELETED, project_id, file.original_filename, user_id
             )
+            # A job, so that the file goes even if it is in use or the server stops now.
+            payload = {"storage_key": file.storage_key}
+            self._jobs.add(self._session, DELETE_DOCUMENT_FILE, payload)
         logger.info("Document deleted project=%s id=%s", project_id, document_id)
-        self._discard(file.storage_key, document_id)
 
     # Reviewing
 
@@ -476,3 +480,24 @@ def register_document_jobs(
         service(session).mark_failed(document_id, failure.message)
 
     jobs.register(PROCESS_DOCUMENT, JobKind(run, on_failure, lane="files"))
+
+    def delete_file(session: Session, payload: dict) -> None:
+        key = payload["storage_key"]
+        query = select(ProjectFile.id).where(ProjectFile.storage_key == key)
+        file_id = session.scalar(query)
+        session.rollback()  # no transaction is open during the work
+        if file_id:  # only if an old copy of the database was restored
+            logger.error("Original kept, because it is in use file=%s", file_id)
+            return
+
+        def discard() -> None:
+            with suppress(FileNotFoundError):  # deleted already
+                storage.discard(key)
+
+        discard_patiently(discard)
+
+    def on_file_failure(session: Session, payload: dict, failure: JobFailure) -> None:
+        # The daily cleanup tries again. The key consists of IDs.
+        logger.error("Original not deleted key=%s", payload["storage_key"])
+
+    jobs.register(DELETE_DOCUMENT_FILE, JobKind(delete_file, on_file_failure))

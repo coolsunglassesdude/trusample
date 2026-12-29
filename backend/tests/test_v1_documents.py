@@ -507,6 +507,7 @@ def test_deleting_removes_everything(brain):
     }  # fmt: skip
     assert [d["id"] for d in brain.list()] == [keep["id"]]
     assert brain.on(keep) == keep
+    brain.work()  # the file is deleted by a job
     assert brain.count(ProjectFile) == brain.count(DocumentPassage) == 1
     assert brain.count(DocumentRequirement) == len(SUGGESTED)
     assert len(brain.env.stored_files()) == 1

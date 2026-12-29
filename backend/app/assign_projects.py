@@ -9,6 +9,7 @@ import argparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.accounts.service import lock_account
 from app.config import Settings
 from app.database.connection import create_db_engine
 from app.database.models import Account, ProjectMember
@@ -18,6 +19,8 @@ def assign_projects(session: Session, user_id: str, email: str) -> int:
     """Without committing. Return the number of projects."""
     account = session.scalar(select(Account).where(Account.email == email.lower()))
     if account is None:
+        raise SystemExit("No confirmed account has this address.")
+    if not lock_account(session, account.id):  # deleted just now
         raise SystemExit("No confirmed account has this address.")
     new_id = str(account.id)
     if user_id == new_id:

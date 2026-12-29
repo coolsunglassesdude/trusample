@@ -24,6 +24,7 @@ function useCrumbs(): Crumb[] {
   const pathname = usePathname();
   const { projectId, project } = useCurrentProject();
 
+  if (pathname === routes.account) return [{ label: "Account" }];
   if (!projectId) {
     const item = globalNav.find((candidate) => candidate.href === pathname);
     return item ? [{ label: item.label }] : [];

@@ -1,13 +1,14 @@
 """The kinds of background jobs, and how to add one."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Literal
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.database.models import Job
+from app.database.models import Job, JobStatus
 
 # Each lane has its own workers, so that slow files can't delay a password reset.
 Lane = Literal["email", "files", "general"]
@@ -49,16 +50,39 @@ class JobQueue:
         payload: dict,
         *,
         user_id: str | None = None,
+        id: uuid.UUID | None = None,
     ) -> uuid.UUID:
         """Add a job without committing.
 
         Call it in the transaction that saves the record the job is about, so that
         neither can exist without the other. ``payload`` may hold IDs only.
 
-        Jobs with the same ``user_id`` run one at a time, and users take turns.
+        Jobs with the same ``user_id`` run one at a time, and users take turns. Give an
+        ``id`` if the job may exist only once: the database refuses a second one.
         """
         if name not in self.kinds:
             raise ValueError(f"Job kind {name!r} is not registered")
-        job = Job(id=uuid.uuid4(), kind=name, payload=payload, user_id=user_id)
+        job = Job(id=id or uuid.uuid4(), kind=name, payload=payload, user_id=user_id)
         session.add(job)
         return job.id
+
+    def retry_failed(self, session: Session, names: Collection[str]) -> int:
+        """Replace the failed jobs of these kinds with new ones, without committing.
+
+        New ones, because a server that was only frozen may still hold on to an old one.
+        """
+        is_failed = (Job.status == JobStatus.FAILED, Job.kind.in_(names))
+        failed = session.execute(
+            select(Job.id, Job.kind, Job.payload, Job.user_id).where(*is_failed)
+        ).all()
+        count = 0
+        for job in failed:
+            # Of simultaneous calls, only one deletes it.
+            if session.execute(
+                delete(Job)
+                .where(Job.id == job.id, *is_failed)
+                .execution_options(synchronize_session=False)
+            ).rowcount:
+                self.add(session, job.kind, job.payload, user_id=job.user_id)
+                count += 1
+        return count

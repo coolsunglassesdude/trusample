@@ -1,4 +1,4 @@
-"""Bodies for accounts, as in the frontend's ``Credentials`` and ``Registration``."""
+"""Accounts, as in the frontend's ``AuthService``."""
 
 import re
 from email.errors import MessageError
@@ -76,3 +76,18 @@ class ConfirmationInput(Schema):
 class NewPasswordInput(Schema):
     token: Token
     password: NewPassword
+
+
+class AccountOut(Schema):
+    name: str
+    email: str
+    # What deleting the account does: the first are deleted, the second stay.
+    own_projects: int
+    shared_projects: int
+
+
+class AccountDeletionInput(Schema):
+    password: Password
+    # As they were shown, so that nothing else is deleted than the person agreed to.
+    own_projects: Annotated[int, Field(ge=0)]
+    shared_projects: Annotated[int, Field(ge=0)]

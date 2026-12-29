@@ -38,6 +38,10 @@ def set_device(response: Response, settings: Settings, token: str) -> None:
     )
 
 
+def clear_device(response: Response, settings: Settings) -> None:
+    response.delete_cookie(_name(settings, "device"), **_options(settings))
+
+
 def set_session(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
         _name(settings),

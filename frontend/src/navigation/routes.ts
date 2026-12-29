@@ -18,6 +18,7 @@ export const routes = {
   dashboard: "/dashboard",
   projects: "/projects",
   activity: "/activity",
+  account: "/account",
   signIn: "/sign-in",
   signUp: "/sign-up",
   forgotPassword: "/forgot-password",

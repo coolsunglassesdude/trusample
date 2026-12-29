@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -33,6 +33,7 @@ from app.api.errors import (
 )
 from app.api.v1.errors import UnexpectedErrorMiddleware
 from app.checks.service import register_run_jobs
+from app.cleanup import CHECK_SECONDS, register_cleanup_jobs, schedule_cleanup
 from app.config import Settings
 from app.database.connection import create_db_engine
 from app.dataset.versions import register_dataset_jobs
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     register_report_jobs(app.state.jobs, app.state.storage)
     register_account_jobs(app.state.jobs, settings)
+    register_cleanup_jobs(app.state.jobs)
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)
@@ -137,7 +139,19 @@ async def _run_background_jobs(app: FastAPI) -> AsyncIterator[None]:
     ]
     for worker in workers:
         worker.start()
+    cleanup = asyncio.create_task(_schedule_cleanups(app))
     try:
         yield
     finally:
+        cleanup.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup
         await asyncio.gather(*(run_in_threadpool(w.stop) for w in workers))
+
+
+async def _schedule_cleanups(app: FastAPI) -> None:
+    while True:
+        await run_in_threadpool(
+            schedule_cleanup, app.state.session_factory, app.state.jobs
+        )
+        await asyncio.sleep(CHECK_SECONDS)

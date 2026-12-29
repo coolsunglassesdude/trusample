@@ -64,6 +64,20 @@ export interface Registration extends Credentials {
   name: string;
 }
 
+export interface AccountDetails {
+  name: string;
+  email: string;
+  /** Projects that only this person can open. They are deleted with the account. */
+  ownProjects: number;
+  /** Projects that others can open too. They stay when the account is deleted. */
+  sharedProjects: number;
+}
+
+/** The numbers are those that were shown, so that nothing else is deleted. */
+export interface AccountDeletion extends Pick<AccountDetails, "ownProjects" | "sharedProjects"> {
+  password: string;
+}
+
 /**
  * Accounts. Each call resolves only after the backend confirms it. The session is a cookie that
  * scripts cannot read, and emailed links open pages of the backend.
@@ -80,6 +94,10 @@ export interface AuthService {
   requestPasswordReset(email: string): Promise<void>;
   /** Must not reveal whether the address has an account. */
   resendVerification(email: string): Promise<void>;
+  /** The account that is signed in. */
+  getAccount(): Promise<AccountDetails>;
+  /** Deletes everything or nothing. Fails when the password is wrong or the numbers changed. */
+  deleteAccount(deletion: AccountDeletion): Promise<void>;
 }
 
 export interface DashboardOverview {

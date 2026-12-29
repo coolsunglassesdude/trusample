@@ -6,6 +6,8 @@ from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
+from app.accounts.errors import NotSignedInError
+from app.accounts.service import lock_account
 from app.activity.log import record_activity
 from app.database.models import (
     ActivityType,
@@ -23,8 +25,12 @@ logger = logging.getLogger(__name__)
 
 
 class ProjectService:
-    def __init__(self, session: Session, usage: UsageLimits):
+    def __init__(
+        self, session: Session, usage: UsageLimits, *, needs_account: bool = True
+    ):
+        """``needs_account`` is False for the made-up users of local development."""
         self._session = session
+        self._needs_account = needs_account
         self._usage = usage
         self._projects = ProjectRepository(session)
 
@@ -38,6 +44,9 @@ class ProjectService:
         status: ProjectStatus = ProjectStatus.ACTIVE,
     ) -> Project:
         """Create a project that only its creator can open."""
+        # Nobody could open or delete it if the account was deleted meanwhile.
+        if self._needs_account and not lock_account(self._session, uuid.UUID(user_id)):
+            raise NotSignedInError("not_authenticated", "Sign-in is required.")
         project = Project(
             id=uuid.uuid4(),
             name=name,

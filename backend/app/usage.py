@@ -232,11 +232,16 @@ class UsageLimits:
         if not locked.rowcount:  # the migration adds it
             self._session.add(UsageLock(id=1))
             self._session.flush()
-        self._session.execute(
-            delete(UsageEvent)
-            .where(UsageEvent.created_at < utc_now() - _DAY)
-            .execution_options(synchronize_session=False)
-        )
+        delete_old_usage(self._session)
+
+
+def delete_old_usage(session: Session) -> int:
+    """Delete what no limit counts any more, without committing."""
+    return session.execute(
+        delete(UsageEvent)
+        .where(UsageEvent.created_at < utc_now() - _DAY)
+        .execution_options(synchronize_session=False)
+    ).rowcount
 
 
 def _size(size_bytes: int) -> str:
