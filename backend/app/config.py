@@ -25,6 +25,9 @@ class Settings(BaseSettings):
 
     # Not shown, because it can hold a password.
     database_url: str = Field(default="sqlite:///./var/trusample.db", repr=False)
+    # At most, for each server. Only with PostgreSQL, which limits them for all servers
+    # together. Background jobs need some of them too.
+    database_connections: int = Field(default=15, ge=5, le=100)
     storage_dir: Path = Path("./var/originals")
 
     # "accounts" is the real one. "dev_header" trusts any caller, and is for local
@@ -106,6 +109,14 @@ class Settings(BaseSettings):
     file_workers: int = Field(default=2, ge=1, le=16)
     # Requests to Claude at the same time. One per person.
     explanation_workers: int = Field(default=2, ge=1, le=16)
+
+    @field_validator("database_url")
+    @classmethod
+    def _check_database_url(cls, value: str) -> str:
+        """Some hosts write postgres://, which SQLAlchemy doesn't know."""
+        if value.startswith("postgres://"):
+            return value.replace("postgres://", "postgresql://", 1)
+        return value
 
     @field_validator("frontend_url", "api_url")
     @classmethod

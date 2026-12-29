@@ -5,16 +5,22 @@ one code and one message; see ``app/api/v1/errors.py``.
 """
 
 import json
+import logging
 
 from fastapi import Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
 from app.accounts.errors import AccountError
 from app.api.v1.errors import is_v1, v1_error, v1_validation_error
+from app.database.busy import is_busy
 from app.project_brain.errors import BrainError, ConflictError, NotFoundError
 from app.usage import LimitError
+
+logger = logging.getLogger(__name__)
 
 
 async def handle_http_error(request: Request, error: HTTPException) -> Response:
@@ -34,6 +40,17 @@ def handle_brain_error(request: Request, error: BrainError) -> Response:
         status = 422
     detail = {"code": error.code, "message": error.message}
     return error_response(request.url.path, status, detail)
+
+
+def handle_busy_database(
+    request: Request, error: OperationalError | PoolTimeoutError
+) -> Response:
+    """Nothing was saved, and trying again usually works. Other errors stay unexpected."""
+    if isinstance(error, OperationalError) and not is_busy(error):
+        raise error
+    logger.warning("Request refused, the database is busy error=%s", type(error).__name__)
+    detail = {"code": "busy", "message": "TruSample is busy right now. Try again."}
+    return error_response(request.url.path, 503, detail)
 
 
 def handle_validation_error(request: Request, error: RequestValidationError) -> Response:

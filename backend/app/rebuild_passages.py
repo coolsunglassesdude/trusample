@@ -13,7 +13,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.database.connection import create_db_engine
+from app.database.connection import open_database
 from app.database.models import ProjectFile
 from app.database.repositories import FileRepository
 from app.ingestion.parsers import EXTRACTORS
@@ -26,7 +26,7 @@ def main(arguments: list[str] | None = None, settings: Settings | None = None) -
     parser.add_argument("file_id", nargs="*", type=uuid.UUID)
     args = parser.parse_args(arguments)
     settings = settings or Settings()
-    engine = create_db_engine(settings.database_url)
+    engine = open_database(settings)
     storage = LocalOriginalStorage(settings.storage_dir)
 
     failed = 0

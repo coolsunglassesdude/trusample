@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 from openpyxl import Workbook
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from app.database.models import ColumnMapping, ColumnRole
 from app.dataset.inspection import ColumnProfile
@@ -246,12 +246,9 @@ def prepared(lab):  # noqa: F811
 
 def database_rows(lab):  # noqa: F811
     with lab.env.app.state.engine.connect() as connection:
-        tables = connection.execute(
-            text("SELECT name FROM sqlite_master WHERE type = 'table'")
-        ).scalars()
         return {
             name: connection.execute(text(f'SELECT * FROM "{name}"')).all()
-            for name in list(tables)
+            for name in inspect(connection).get_table_names()
         }
 
 

@@ -1,14 +1,15 @@
 """Deleting an account with everything that belongs to nobody else."""
 
 import logging
-import sqlite3
 import time
 import uuid
 from types import SimpleNamespace
 
+import databases
 import pytest
 from conftest import agree, read_here
-from sqlalchemy import event, func, insert, select
+from sqlalchemy import event, func, insert, select, update
+from sqlalchemy.exc import OperationalError
 from test_v1_accounts import (  # noqa: F401
     ANA,
     BEN,
@@ -28,6 +29,7 @@ from test_v1_project_deletion import Deleting
 
 from app.accounts import deletion, limits, passwords, service
 from app.accounts.errors import NotAvailableError
+from app.database.connection import create_db_engine
 from app.database.models import (
     Account,
     AccountAttempt,
@@ -415,21 +417,23 @@ def test_a_failure_at_any_step_leaves_everything(accounts, ben, lab, claude, mon
 
 
 def test_a_busy_database_deletes_nothing(make_accounts, tmp_path):  # noqa: F811
-    path = tmp_path / "busy.db"
-    url = f"sqlite:///{path.as_posix()}?timeout=0.1"
-    accounts = make_accounts(database_url=url)  # noqa: F811
+    url = databases.impatient(databases.new_url(tmp_path))
+    accounts = make_accounts(  # noqa: F811
+        database_url=url.render_as_string(hide_password=False)
+    )
     lab = person(accounts, ANA)
-    before = everything(accounts.env)
-    other = sqlite3.connect(path, isolation_level=None)
-    other.execute("BEGIN IMMEDIATE")
+    # SQLite can't even count the attempt, because all of it is locked.
+    counted = ("account_attempts",) if databases.IS_POSTGRESQL else ()
+    before = everything(accounts.env, without=counted)
+    other = accounts.env.app.state.engine.connect()
+    other.execute(update(Account).values(name=Account.name))
     error = lab.leave(503)
     assert error == {
         "code": "unavailable",
         "message": "TruSample is busy, so nothing was deleted. Try again.",
     }
-    other.execute("ROLLBACK")
     other.close()
-    assert everything(accounts.env) == before
+    assert everything(accounts.env, without=counted) == before
     lab.leave()
 
 
@@ -454,15 +458,19 @@ def leaving(someone, own=1, shared=0):
 
 
 def test_nothing_changes_between_looking_and_deleting(accounts, lab, monkeypatch):  # noqa: F811
-    """The whole database is locked before anything is read that decides something."""
-    path = accounts.env.app.state.engine.url.database
+    """The account is locked before anything is read that decides something.
+
+    On SQLite, that locks the whole database.
+    """
+    url = databases.impatient(accounts.env.settings.database_url)
     real, probed = deletion.AccountDeletionService._delete_records, []
 
     def probe(self, *args):
-        other = sqlite3.connect(path, isolation_level=None, timeout=0)
-        with pytest.raises(sqlite3.OperationalError, match="locked"):
-            other.execute("BEGIN IMMEDIATE")
-        other.close()
+        other = create_db_engine(url)
+        busy = pytest.raises(OperationalError, match="locked|lock timeout")
+        with other.connect() as connection, busy:
+            connection.execute(update(Account).values(name=Account.name))
+        other.dispose()
         probed.append(True)
         real(self, *args)
 

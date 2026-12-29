@@ -3,12 +3,14 @@ import json
 import uuid
 from types import SimpleNamespace
 
+import databases
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from sqlalchemy import select
 
 from app.config import Settings
+from app.database import connection
 from app.database.models import Base, Project, ProjectFile, ProjectMember
 from app.explanation.consent import CONSENT_VERSION
 from app.ingestion import isolation, reader
@@ -35,18 +37,31 @@ def quick_reading(request):
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_databases_left():
+    yield
+    databases.drop_all()
+
+
 @pytest.fixture
-def make_env(tmp_path):
+def make_env(tmp_path, monkeypatch):
     """Build an isolated app; keyword arguments override settings."""
 
-    engines = []
+    engines, borrowed = [], []
+    # What production does is tested on either database. See test_database.py.
+    monkeypatch.setattr(connection, "_IN_PRODUCTION", ("postgresql", "sqlite"))
+
+    def borrow(folder):
+        borrowed.append(databases.borrow(folder))
+        return borrowed[-1]
 
     def build(**overrides):
         root = tmp_path / uuid.uuid4().hex
+        if "database_url" not in overrides:
+            overrides["database_url"] = borrow(root)
         settings = Settings(
             _env_file=None,
             **{
-                "database_url": f"sqlite:///{(root / 'test.db').as_posix()}",
                 "storage_dir": root / "originals",
                 "environment": "development",
                 "auth_mode": "dev_header",
@@ -100,6 +115,8 @@ def make_env(tmp_path):
     yield build
     for engine in engines:
         engine.dispose()
+    for url in borrowed:
+        databases.give_back(url)
 
 
 def agree(client, **options):

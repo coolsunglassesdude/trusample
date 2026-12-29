@@ -8,6 +8,7 @@ from datetime import timedelta
 from threading import BoundedSemaphore
 from types import SimpleNamespace
 
+import databases
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -306,7 +307,8 @@ def test_links_expire_and_are_not_interchangeable(accounts):
     assert error == OLD_LINK
     with accounts.sessions() as session:
         [left] = session.scalars(select(AccountEmail.expires_at))
-        assert timedelta(hours=23) < left - utc_now().replace(tzinfo=None)
+        now = utc_now().replace(tzinfo=None)
+        assert timedelta(hours=23) < left.replace(tzinfo=None) - now
     accounts.change(AccountEmail, expires_at=utc_now() - timedelta(seconds=1))
     assert accounts.confirm(confirm, status=422) == OLD_LINK
 
@@ -766,10 +768,8 @@ def test_nothing_secret_is_stored_or_logged(accounts, caplog):
     accounts.sign_in()
     reset = accounts.reset_link()
     secrets = [PASSWORD, confirm, reset, accounts.client.cookies[COOKIE]]
-    path = accounts.env.app.state.engine.url.database
-    accounts.env.app.state.engine.dispose()
-    with open(path, "rb") as file:
-        stored = file.read()
+    stored = databases.stored_bytes(accounts.env.app.state.engine)
+    assert ANA.encode() in stored
     for secret in secrets:
         assert secret.encode() not in stored
         assert secret not in caplog.text

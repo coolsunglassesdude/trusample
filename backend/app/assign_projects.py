@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts.service import lock_account
 from app.config import Settings
-from app.database.connection import create_db_engine
+from app.database.connection import open_database
 from app.database.models import Account, ProjectMember
 
 
@@ -41,7 +41,7 @@ def main() -> None:
     parser.add_argument("email")
     args = parser.parse_args()
 
-    with Session(create_db_engine(Settings().database_url)) as session:
+    with Session(open_database(Settings())) as session:
         count = assign_projects(session, args.user_id, args.email)
         session.commit()
         print(f"Projects assigned: {count}")
