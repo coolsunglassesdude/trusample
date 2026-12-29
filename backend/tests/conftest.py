@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.database.models import Base, Project, ProjectFile, ProjectMember
+from app.explanation.consent import CONSENT_VERSION
 from app.ingestion import isolation, reader
 from app.main import create_app
 
@@ -94,6 +95,13 @@ def make_env(tmp_path):
     yield build
     for engine in engines:
         engine.dispose()
+
+
+def agree(client, **options):
+    """Consent to AI explanations. Nothing is sent to Claude without it."""
+    body = {"version": CONSENT_VERSION}
+    response = client.put("/api/v1/ai-consent", json=body, **options)
+    assert response.status_code == 200, response.text
 
 
 @pytest.fixture

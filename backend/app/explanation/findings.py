@@ -46,6 +46,7 @@ from app.dataset.variable_mapping import VariableMappingService
 from app.dataset.versions import DatasetVersionService
 from app.explanation.checks import IssueAnswer, find_problem
 from app.explanation.client import ClaudeClient, ClaudeError
+from app.explanation.consent import Consent, ConsentService
 from app.explanation.prompt import RUN_INSTRUCTIONS, RUN_PROMPT_VERSION
 from app.ingestion.storage import OriginalStorage
 from app.jobs.queue import JobFailure, JobKind, JobQueue
@@ -64,6 +65,7 @@ _MAX_ROWS = 20
 _RESEARCH = "background_research"
 # These would only happen again for the next group.
 _STOPS_ALL = {
+    "no_consent",
     "claude_timeout",
     "claude_rate_limited",
     "claude_unavailable",
@@ -108,6 +110,7 @@ class FindingExplanationService:
         jobs: JobQueue,
         claude: ClaudeClient,
         usage: UsageLimits,
+        consents: ConsentService,
     ):
         self._session = session
         self._runs = runs
@@ -115,6 +118,7 @@ class FindingExplanationService:
         self._jobs = jobs
         self._claude = claude
         self._usage = usage
+        self._consents = consents
 
     # Reading
 
@@ -162,7 +166,7 @@ class FindingExplanationService:
         """Queue the findings to be explained, also those that already are.
 
         If this person may not have all of them explained now, only as many as still fit
-        are queued. Also returns how many were left out.
+        are queued. Also returns how many were left out. Refused without consent.
         """
         results = self._runs.results(project_id, code)
         wanted = set(finding_codes)
@@ -179,6 +183,7 @@ class FindingExplanationService:
             "requested_at": utc_now(),
         }
         with self._saving():
+            self._consents.require(user_id)
             fitting = self._usage.take_explanations(user_id, len(ids), batch_id)
             left_out = len(ids) - fitting
             if left_out:
@@ -278,6 +283,12 @@ class FindingExplanationService:
         waiting = self._waiting(batch_id)
         if not waiting:
             return
+        # A batch is what one person requested.
+        user_id = self._session.scalar(
+            select(ExplanationRequest.requested_by)
+            .where(*_still_waiting(batch_id))
+            .limit(1)
+        )
         run = self._session.get_one(DatasetRun, waiting[0].run_id)
         results = self._runs.results(run.project_id, run_code(run.number))
         ids = {finding.id for finding in waiting}
@@ -289,11 +300,21 @@ class FindingExplanationService:
             views = views[FINDINGS_PER_REQUEST:]
             if not self._waiting(batch_id):
                 return  # the project was deleted, so send nothing more to Claude
+            # As late as possible, because it may have been withdrawn meanwhile.
+            consent = self._consents.find(user_id) if user_id else None
             # Ends the transaction, so that none is open while Claude answers.
             self._session.commit()
             not_asked: list[FindingView] = []
             try:
-                outcomes = self._ask(shared, [materials[view.id] for view in group])
+                if consent is None:
+                    raise ClaudeError(
+                        "no_consent",
+                        "The consent to AI explanations was withdrawn, so this finding was"
+                        " not sent to Anthropic.",
+                    )
+                outcomes = self._ask(
+                    shared, [materials[view.id] for view in group], consent
+                )
             except ClaudeError as error:
                 if error.code in _NOT_ANSWERED:
                     not_asked = group
@@ -345,7 +366,7 @@ class FindingExplanationService:
         }
 
     def _ask(
-        self, shared: dict, group: Sequence[_Material]
+        self, shared: dict, group: Sequence[_Material], consent: Consent
     ) -> "dict[str, _Accepted | ClaudeError]":
         research = {
             passage["id"]: passage
@@ -358,7 +379,7 @@ class FindingExplanationService:
         ]
         content = {**shared, _RESEARCH: list(research.values()), "issues": issues}
         reply = self._claude.ask(
-            RUN_INSTRUCTIONS, json.dumps(content, ensure_ascii=False)
+            RUN_INSTRUCTIONS, json.dumps(content, ensure_ascii=False), consent=consent
         )
         answers: dict[str, list[IssueAnswer]] = {}
         for answer in reply.answer.explanations:
@@ -618,7 +639,7 @@ def register_explanation_jobs(
             session, versions, mappings, research_sets, jobs, usage
         )
         return FindingExplanationService(
-            session, runs, research_sets, jobs, claude, usage
+            session, runs, research_sets, jobs, claude, usage, ConsentService(session)
         )
 
     def run(session: Session, payload: dict) -> None:

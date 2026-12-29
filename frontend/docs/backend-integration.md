@@ -47,7 +47,8 @@ belongs to another project must fail with `not_found`.
 | Show affected rows | `validation.getAffectedRows` | Row numbers and unchanged values from the working copy |
 | Record a review status | `validation.setReviewStatus` | Stored apart from the finding, which must never change |
 | Read explanations | `explanations.get` | Read-only. Must never start a request to Claude |
-| Generate, retry or regenerate | `explanations.generate` | Only on the researcher's click; every success is a new version. If a usage limit has no room for all findings, explain those that fit and count the others in `leftOut` |
+| Consent to AI explanations | `explanations.getConsent`, `giveConsent`, `withdrawConsent` | See "Privacy, terms and AI consent" below |
+| Generate, retry or regenerate | `explanations.generate` | Refuse without consent. Only on the researcher's click; every success is a new version. If a usage limit has no room for all findings, explain those that fit and count the others in `leftOut` |
 | Give feedback | `explanations.giveFeedback` | Attached to one explanation version |
 | List and read reports | `reports.list`, `reports.get` | Every version; details carry the summary and preview content |
 | Generate a report | `reports.generate` | Save the exact dataset, methodology and run; a repeat is a new version. Refuse AI report types without explanations |
@@ -111,6 +112,22 @@ Loading the page again shows it.
 `available` in `AuthService` is `true` for the backend, so the notice that accounts do not work is
 not shown.
 
+## Privacy, terms and AI consent
+
+- `/privacy` and `/terms` are in `src/components/legal`. What only the operator knows, such as the
+  legal name and the contact address, is in `operator.ts`. Both pages call themselves drafts, mark
+  what is missing and stay out of search engines until every detail there is filled in.
+- The texts describe what the code does. Change them together with what is stored, sent or deleted.
+- Signing up requires accepting the terms. The backend records the version and refuses any other
+  than its own, so `TERMS_VERSION` in `terms-of-service.tsx` and in `backend/app/accounts/service.py`
+  must match. People with an account are not asked again when it changes.
+- Before the first explanation, `ai-consent-dialog.tsx` shows what is sent to Anthropic and asks for
+  consent. The backend records it and refuses requests without it, so the dialog protects nothing on
+  its own. `AI_DISCLOSURE_VERSION` in `ai-disclosure.tsx` and `CONSENT_VERSION` in
+  `backend/app/explanation/consent.py` must match. Everyone is asked again when they change.
+- The Account page shows the consent and withdraws it.
+- The demo sends nothing to anyone, so its `getConsent` returns null and nobody is asked.
+
 ## Demo Mode
 
 "Try Interactive Demo" on the landing page opens `/demo`, which starts a demo and shows the normal
@@ -134,9 +151,9 @@ kept in the tab, so that check belongs in the browser.
 
 ## Landing page
 
-The landing page describes the intended product, including parts that do not exist yet. Documentation,
-Support, Privacy Policy and Terms of Service in `src/components/landing/landing-footer.tsx` show as
-"Coming soon" until they have an `href`.
+The landing page describes the intended product, including parts that do not exist yet. Documentation
+and Support in `src/components/landing/landing-footer.tsx` show as "Coming soon" until they have an
+`href`.
 
 ## Decided
 

@@ -6,6 +6,7 @@ import { ErrorState, LoadingRegion, Skeleton, StaleNotice } from "@/components/s
 import { useDemoMode } from "@/hooks/use-demo-mode";
 import { useResource } from "@/hooks/use-resource";
 import { services } from "@/services";
+import { AiConsent } from "./ai-consent";
 import { DeleteAccountButton } from "./delete-account";
 
 export function AccountScreen() {
@@ -37,6 +38,9 @@ export function AccountScreen() {
                 <dd className="font-semibold wrap-anywhere">{account.data.email}</dd>
               </dl>
             </Card>
+          </Section>
+          <Section id="ai-explanations" title="AI Explanations">
+            <AiConsent />
           </Section>
           <Section id="delete-account" title="Delete Account">
             <Card className="p-5">

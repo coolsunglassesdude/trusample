@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import anthropic
 import httpx2 as httpx
 import pytest
+from conftest import agree
 from sqlalchemy import update
 from test_explanations import explain_issue
 from test_v1_datasets import at_once
@@ -61,6 +62,7 @@ def lab(env):
 @pytest.fixture
 def claude(lab):
     """A simulated Claude API. Replace ``respond`` or ``write`` to change it."""
+    agree(lab.env.client)
 
     def write(content):
         return [explain_issue(issue) for issue in content["issues"]]

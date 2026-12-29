@@ -41,7 +41,12 @@ const questions: Question[] = [
   {
     question: "How does AI help explain data quality issues?",
     answer:
-      "The checks find the issues, and AI only explains them. After a validation run, you choose what to have explained. Each explanation covers why the finding matters, possible causes, what to investigate, and its own limitations. Causes are offered as possibilities, not conclusions.",
+      "The checks find the issues, and AI only explains them. After a validation run, you choose what to have explained. Each explanation covers why the finding matters, possible causes, what to investigate, and its own limitations. Causes are offered as possibilities, not conclusions. The explanations are written by Claude, an AI model of Anthropic, an external company. TruSample shows what would be sent to Anthropic and asks for your consent before the first one.",
+  },
+  {
+    question: "Can I upload personal or patient data?",
+    answer:
+      "Do not upload anything that identifies patients or research participants. Replace names, contact details and record numbers with codes first, and keep the key outside TruSample. TruSample does not detect or remove such information.",
   },
 ];
 

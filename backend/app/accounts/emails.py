@@ -95,7 +95,8 @@ def _is_wanted(session: Session, record: AccountEmail) -> bool:
         sign_up = find_sign_up(session, record.email)
         if sign_up is None:
             return False
-        record.name, record.password_hash = sign_up.name, sign_up.password_hash
+        for field in ("name", "password_hash", "terms_version", "terms_accepted_at"):
+            setattr(record, field, getattr(sign_up, field))
     return True
 
 

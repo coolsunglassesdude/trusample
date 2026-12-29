@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import httpx2 as httpx
 import pytest
+from conftest import agree
 from sqlalchemy import func, select
 from test_v1_datasets import at_once
 from test_v1_documents import BOB
@@ -55,6 +56,7 @@ class Limited(Deleting):
         with self.sessions() as session:
             session.add(ProjectMember(project_id=self.env.project_id, user_id=user))
             session.commit()
+        agree(self.env.client, headers={"X-User-Id": user})
 
     def statuses(self, actions):
         """Do them at the same moment, and return the status codes."""
@@ -424,6 +426,7 @@ def test_what_fits_at_the_same_moment(limited, everyone):
     name = "max_explained_findings_per_day" + ("_in_total" if everyone else "")
     lab = limited(**{name: 5})
     lab.env.app.state.claude._client = object()  # only the job uses it
+    agree(lab.env.client)
     found = many(lab)
     users = ["alice", "bob", "cleo", "dan"] if everyone else ["alice"] * 4
     for user in set(users) - {"alice"}:
@@ -454,6 +457,7 @@ def test_explanations_at_the_same_moment(limited, everyone):
     name = "max_explained_findings_per_day" + ("_in_total" if everyone else "")
     lab = limited(**{name: 5})
     lab.env.app.state.claude._client = object()  # it is only asked by the job
+    agree(lab.env.client)
     found = many(lab)
     users = [f"user{n}" for n in range(12)] if everyone else ["alice"] * 12
     for user in set(users) - {"alice"}:

@@ -83,9 +83,8 @@ class Accounts:
         return re.search(r"/account/[\w-]+#([\w-]{43})\n", self.sent[-1].text)[1]
 
     def sign_up(self, email=ANA, password=PASSWORD, status=204, name="Ana", **options):
-        return self.post(
-            "sign-up", status, name=name, email=email, password=password, **options
-        )
+        body = {"name": name, "email": email, "password": password, "termsVersion": 1}
+        return self.post("sign-up", status, **{**body, **options})
 
     def account(self, email=ANA, password=PASSWORD):
         self.sign_up(email, password)
@@ -696,6 +695,43 @@ def test_what_can_not_be_registered(accounts, changes, message):
     assert message in (None, error["message"])
     assert body["password"] not in error["message"]
     assert accounts.count(AccountEmail) == 0
+
+
+def test_the_accepted_terms_are_recorded(accounts):
+    accounts.sign_up()
+    with accounts.sessions() as session:
+        [sign_up] = session.scalars(select(AccountEmail))
+        accepted = sign_up.terms_accepted_at
+    assert sign_up.terms_version == 1
+    # The account is confirmed with a second link, later than the terms were accepted.
+    accounts.post("resend-verification", email=ANA)
+    accounts.confirm(accounts.link())
+    with accounts.sessions() as session:
+        [account] = session.scalars(select(Account))
+    assert (account.terms_version, account.terms_accepted_at) == (1, accepted)
+    assert account.created_at > accepted
+
+
+@pytest.mark.parametrize("version", [0, 2])
+def test_nobody_accepts_terms_they_have_not_seen(accounts, version):
+    error = accounts.sign_up(termsVersion=version, status=409)
+    assert error == {
+        "code": "invalid",
+        "message": "The terms have changed. Reload the page and read them again.",
+    }
+    body = {"name": "Ana", "email": ANA, "password": PASSWORD}
+    accounts.post("sign-up", 422, **body)
+    accounts.post("sign-up", 422, **body, termsVersion=None)
+    accounts.work()
+    assert accounts.sent == []
+    assert accounts.count(AccountEmail) == accounts.count(AccountAttempt) == 0
+
+
+def test_a_sign_up_from_before_there_were_terms(accounts):
+    accounts.sign_up()
+    accounts.change(AccountEmail, terms_version=None, terms_accepted_at=None)
+    accounts.confirm(accounts.link())
+    accounts.sign_in()
 
 
 def test_unusual_passwords_work_and_malformed_ones_are_refused(accounts):

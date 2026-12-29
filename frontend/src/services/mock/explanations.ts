@@ -53,6 +53,11 @@ function relatedPassages(passages: ResearchPassage[], column: string | null): Re
 }
 
 export const createExplanations = (store: MockStore): ExplanationService => ({
+  // Nothing is sent to anyone here, so there is nothing to agree to.
+  getConsent: async () => null,
+  giveConsent: async () => null,
+  withdrawConsent: async () => null,
+
   get: (projectId, runId) =>
     store.simulateRequest(() => selectExplanations(store.readDatabase(), projectId, runId)),
 

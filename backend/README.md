@@ -228,9 +228,10 @@ consolidated report; `GET .../explanations` returns every issue with its explana
 
 - Set `TRUSAMPLE_ANTHROPIC_API_KEY` in `.env` to turn this on. Each request costs money,
   and nothing is sent to Anthropic without one.
-- Claude receives the issues with their first 20 rows and values, the verified
-  requirements the run used, and matching research notes and passages. It never receives
-  the dataset, file names or user IDs.
+- The person who asks must have agreed to it, see "Consent to AI explanations".
+- Claude receives the names of the project and the experiment, the issues with their first
+  20 rows and values, the verified requirements the run used, and matching research notes
+  and passages. It never receives the dataset, file names or user IDs.
 - Severity, evidence and rows always come from the validation results. Claude is not
   asked for them, so it can't change them.
 - `app/explanation/checks.py` refuses an explanation with an unknown source, a number or
@@ -287,6 +288,7 @@ in local development and tests.
 | `validation.getResults` | `GET …/validation-runs/{runId}/results` |
 | `validation.getAffectedRows` | `GET /projects/{id}/findings/{findingId}/rows` |
 | `validation.setReviewStatus` | `PUT /projects/{id}/findings/{findingId}/review` |
+| `explanations.getConsent`, `giveConsent`, `withdrawConsent` | `GET`, `PUT`, `DELETE /ai-consent` |
 | `explanations.get`, `generate` | `GET`, `POST …/validation-runs/{runId}/explanations` |
 | `explanations.giveFeedback` | `PUT /projects/{id}/explanations/{explanationId}/feedback` |
 | `reports.list`, `get` | `GET /projects/{id}/reports`, `…/reports/{reportId}` |
@@ -400,9 +402,11 @@ uses the same key, client and reliability checks as the first endpoints.
 
 - Only `POST …/explanations` asks Claude, and each request costs money. It answers at once;
   a background job does the work, five findings per request to Claude.
-- Claude receives the findings with their evidence and first 20 row numbers, the confirmed
-  requirements, and the Research Set passages about the same column. The evidence can hold
-  single values. Claude never receives the dataset, file names or user IDs.
+- The person who asks must have agreed to it, see "Consent to AI explanations".
+- Claude receives the names of the project and the experiment, the findings with their
+  evidence and first 20 row numbers, the confirmed requirements, and the Research Set
+  passages about the same column. The evidence can hold single values. Claude never receives
+  the dataset, file names or user IDs, but names written in values or texts are sent too.
 - Every success is a new version, with a copy of the passages it could use. A failure
   leaves earlier versions, findings and runs as they are, and can be tried again.
 - A finding can only be requested once at a time, so nobody pays twice.
@@ -410,6 +414,25 @@ uses the same key, client and reliability checks as the first endpoints.
   asking again. An unreliable answer only fails its own finding.
 - Feedback belongs to one version, and changes nothing else.
 - Increase `RUN_PROMPT_VERSION` when the instructions change.
+
+### Consent to AI explanations
+
+Nothing is sent to Anthropic for someone who has not agreed to it.
+`app/explanation/consent.py` enforces this for `/api/v1` and the first endpoints, whatever
+the website shows.
+
+- `GET`, `PUT` and `DELETE /ai-consent` read, give and withdraw the consent of the person who
+  is signed in. `PUT` names the version of the text that was shown, and is refused if it is
+  not the current one.
+- It is checked when explanations are requested, in the same transaction, and again before
+  each group of findings is sent. A group that is on its way can't be called back. Findings
+  that were not sent fail with a reason and don't count as usage.
+- `ClaudeClient.ask` only accepts a `Consent`, which only that module creates.
+- `ai_consents` keeps when each consent was given and ended. It is deleted with the account.
+- Consent is personal. In a shared project, each member decides for their own requests.
+- Before sending anything new to Anthropic, change the texts and increase `CONSENT_VERSION`
+  together with `AI_DISCLOSURE_VERSION` in the frontend. Everyone is then asked again.
+  `tests/test_v1_consent.py` fails if the request holds a new kind of data.
 
 ### Reports
 
@@ -511,6 +534,7 @@ settings; see `.env.example`.
   account that changes nothing. On SQLite that makes every other change wait, so nothing
   can change between looking and deleting. Creating a project starts the same way, so none
   is made for an account that is gone.
+- Records of consent and accepted terms are deleted with the account.
 - Usage records stay until they expire, so that signing up again doesn't start the limits
   for everyone again.
 
@@ -525,7 +549,10 @@ second one.
   meantime either.
 - It starts failed deletions of files again. A file is only deleted if no record refers to
   it any more, and trying again is harmless.
+- It deletes finished and failed jobs after 30 days.
 - Doing it twice is harmless, which could happen if a server freezes.
+- These periods are stated in the Privacy Policy. Change it with them, also when
+  `TRUSAMPLE_SESSION_DAYS` is not 14.
 
 ## How background jobs work
 

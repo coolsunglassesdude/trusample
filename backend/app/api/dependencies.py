@@ -22,6 +22,7 @@ from app.dataset.service import DatasetService
 from app.dataset.variable_mapping import VariableMappingService
 from app.dataset.versions import DatasetVersionService
 from app.documents.service import DocumentService
+from app.explanation.consent import ConsentService
 from app.explanation.findings import FindingExplanationService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
@@ -283,16 +284,24 @@ def get_dataset_run_service(
     )
 
 
+def get_consent_service(settings: SettingsDep, session: SessionDep) -> ConsentService:
+    return ConsentService(session, needs_account=settings.auth_mode == "accounts")
+
+
+ConsentDep = Annotated[ConsentService, Depends(get_consent_service)]
+
+
 def get_finding_explanation_service(
     request: Request,
     session: SessionDep,
     runs: Annotated[DatasetRunService, Depends(get_dataset_run_service)],
     research_sets: ResearchSetDep,
     usage: UsageDep,
+    consents: ConsentDep,
 ) -> FindingExplanationService:
     state = request.app.state
     return FindingExplanationService(
-        session, runs, research_sets, state.jobs, state.claude, usage
+        session, runs, research_sets, state.jobs, state.claude, usage, consents
     )
 
 

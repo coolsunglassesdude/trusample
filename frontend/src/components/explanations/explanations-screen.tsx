@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, CircleCheck, Download, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCurrentProject } from "@/components/layout/project-context";
 import { RunHeader } from "@/components/runs/run-header";
 import { StatusBadge } from "@/components/shared/badge";
@@ -28,6 +28,7 @@ import { services } from "@/services";
 import type { ExplanationStatus, FindingExplanations, RunExplanations } from "@/types";
 import { pluralize } from "@/utils/format";
 import type { Label } from "@/utils/labels";
+import { AiConsentDialog } from "./ai-consent-dialog";
 import { ExplanationView } from "./explanation-view";
 import { exportExplanations } from "./export-explanations";
 import { FindingsNav } from "./findings-nav";
@@ -115,6 +116,9 @@ function ExplanationWorkspace({
   const { submit, saving, failure } = useSubmission();
   const [confirming, setConfirming] = useState(false);
   const [leftOut, setLeftOut] = useState(0);
+  /** The findings that wait for the answer in the consent dialog. */
+  const [awaitingConsent, setAwaitingConsent] = useState<string[] | null>(null);
+  const requestArea = useRef<HTMLDivElement>(null);
   const showToast = useToast();
   const { run, findings, explanations } = data;
   const results = runHref(projectId, "results", run.id);
@@ -137,8 +141,17 @@ function ExplanationWorkspace({
   const generate = (findingIds: string[]) => {
     setLeftOut(0);
     return submit(
-      () => services.explanations.generate(projectId, run.id, findingIds),
-      ({ leftOut, ...next }) => {
+      async () => {
+        const consent = await services.explanations.getConsent();
+        if (consent && !consent.givenAt) return null;
+        return services.explanations.generate(projectId, run.id, findingIds);
+      },
+      (requested) => {
+        if (!requested) {
+          setAwaitingConsent(findingIds);
+          return;
+        }
+        const { leftOut, ...next } = requested;
         setLeftOut(leftOut);
         onChange(next);
       },
@@ -218,6 +231,8 @@ function ExplanationWorkspace({
               ]}
             />
             <div
+              ref={requestArea}
+              tabIndex={-1}
               data-tour="generate-explanations"
               className="space-y-3 rounded-xl border border-brand-accent/30 bg-brand-tint px-4 py-3.5 sm:px-5"
             >
@@ -300,6 +315,18 @@ function ExplanationWorkspace({
           generate(completed);
         }}
         onCancel={() => setConfirming(false)}
+      />
+      <AiConsentDialog
+        open={awaitingConsent !== null}
+        onAgreed={() => {
+          setAwaitingConsent(null);
+          if (awaitingConsent) generate(awaitingConsent);
+        }}
+        onDecline={() => {
+          setAwaitingConsent(null);
+          // The button was disabled when the dialog opened, so the browser can't return to it.
+          setTimeout(() => requestArea.current?.focus());
+        }}
       />
     </>
   );

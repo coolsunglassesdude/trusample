@@ -3,15 +3,18 @@
 import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Literal
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.database.models import Job, JobStatus
+from app.database.models import Job, JobStatus, utc_now
 
 # Each lane has its own workers, so that slow files can't delay a password reset.
 Lane = Literal["email", "files", "general"]
+# Long enough to look into a failure. Whatever a job was about has its own status.
+_KEPT = timedelta(days=30)
 
 
 @dataclass(frozen=True)
@@ -86,3 +89,15 @@ class JobQueue:
                 self.add(session, job.kind, job.payload, user_id=job.user_id)
                 count += 1
         return count
+
+
+def delete_old_jobs(session: Session) -> int:
+    """Delete those that ended long ago, without committing. Return how many."""
+    return session.execute(
+        delete(Job)
+        .where(
+            Job.status.in_((JobStatus.COMPLETED, JobStatus.FAILED)),
+            Job.finished_at < utc_now() - _KEPT,
+        )
+        .execution_options(synchronize_session=False)
+    ).rowcount

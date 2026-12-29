@@ -62,6 +62,8 @@ class RegistrationInput(Schema):
     name: Name
     email: EmailAddress
     password: NewPassword
+    # Which terms were accepted, so that nobody accepts some that they have not seen.
+    terms_version: int
 
 
 class EmailInput(Schema):

@@ -124,6 +124,47 @@ def test_only_expired_records_are_deleted(accounts):  # noqa: F811
     assert everything(accounts.env) == (left, files)
 
 
+def test_only_jobs_that_ended_long_ago_are_deleted(lab):
+    lab.upload()
+    now, month, minute = utc_now(), timedelta(days=30), timedelta(minutes=1)
+    with lab.sessions() as session:
+        for name, status, finished in (
+            ("old", JobStatus.COMPLETED, now - month - minute),
+            ("old", JobStatus.FAILED, now - month - minute),
+            ("recent", JobStatus.COMPLETED, now - month + minute),
+            ("recent", JobStatus.FAILED, now - month + minute),
+            ("waiting", JobStatus.QUEUED, None),
+            ("working", JobStatus.RUNNING, None),
+        ):
+            session.add(
+                Job(
+                    kind="read_document", payload={"name": name}, status=status,
+                    created_at=now - 3 * month, finished_at=finished,
+                    lease_expires_at=now + month if status is JobStatus.RUNNING else None,
+                )
+            )  # fmt: skip
+        session.commit()
+    lab.clean()
+    names = sorted(j.payload["name"] for j in lab.jobs() if "name" in j.payload)
+    assert names == ["recent", "recent", "waiting", "working"]
+
+
+def test_an_old_failed_file_deletion_is_tried_again_not_forgotten(lab):
+    long_ago = utc_now() - timedelta(days=90)
+    with lab.sessions() as session:
+        payload = {"project_id": str(uuid.uuid4())}
+        session.add(
+            Job(
+                kind=deletion.DELETE_PROJECT_FILES, payload=payload,
+                status=JobStatus.FAILED, created_at=long_ago, finished_at=long_ago,
+            )
+        )  # fmt: skip
+        session.commit()
+    lab.clean()
+    [job] = lab.jobs(deletion.DELETE_PROJECT_FILES)
+    assert (job.status, job.payload) == (JobStatus.QUEUED, payload)
+
+
 def test_a_sign_up_can_still_be_confirmed_after_a_cleanup(accounts):  # noqa: F811
     accounts.sign_up()
     accounts.work()

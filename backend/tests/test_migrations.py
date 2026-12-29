@@ -599,6 +599,44 @@ def test_the_finding_index_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     engine.dispose()
 
 
+def test_consent_and_terms_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'consent.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0023")
+    engine = create_db_engine(url)
+    with engine.begin() as connection:
+        for statement in (
+            "INSERT INTO accounts (id, email, name, password_hash, created_at)"
+            " VALUES ('1', 'a@example.org', 'A', 'x', '2026-01-01')",
+            "INSERT INTO account_emails (id, kind, email, created_at)"
+            " VALUES ('2', 'reset', 'a@example.org', '2026-01-01')",
+        ):
+            connection.execute(text(statement))
+    with Session(engine) as session:
+        _add_old_project(session)
+        session.commit()
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0024")
+    _, new_rows = _contents(engine)
+    # Nobody has agreed to anything yet.
+    assert new_rows == rows | {
+        "ai_consents": [],
+        "accounts": [(*rows["accounts"][0], None, None)],
+        "account_emails": [(*rows["account_emails"][0], None, None)],
+    }
+    add = "INSERT INTO ai_consents (id, user_id, version, given_at) VALUES (:id, :u, 1, 'x')"
+    with engine.begin() as connection:
+        connection.execute(text(add), {"id": "1", "u": "a"})
+        connection.execute(text(add), {"id": "2", "u": "b"})
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(text(add), {"id": "3", "u": "a"})
+    command.downgrade(config, "0023")
+    assert _contents(engine) == (tables, rows)
+    engine.dispose()
+
+
 def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     url = f"sqlite:///{(tmp_path / 'devices.db').as_posix()}"
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)

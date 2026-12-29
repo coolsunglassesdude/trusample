@@ -40,6 +40,8 @@ from app.project_brain.transactions import transaction
 logger = logging.getLogger(__name__)
 
 SEND_EMAIL = "send_account_email"
+# The frontend's terms-of-service.tsx. Increase both numbers when the terms change.
+TERMS_VERSION = 1
 # How long a sign-up can still be confirmed with a new link.
 _PENDING = timedelta(days=7)
 DEVICE_DAYS = 180
@@ -65,7 +67,21 @@ class AccountService:
 
     # Signing up
 
-    def sign_up(self, *, name: str, email: str, password: str, client: Client) -> None:
+    def sign_up(
+        self,
+        *,
+        name: str,
+        email: str,
+        password: str,
+        terms_version: int,
+        client: Client,
+    ) -> None:
+        """``terms_version`` is the one that the person has accepted."""
+        if terms_version != TERMS_VERSION:
+            raise ConflictError(
+                "terms_outdated",
+                "The terms have changed. Reload the page and read them again.",
+            )
         attempts = self._count_email(email, client)
         with limits.uncounted_if_busy(self._session, attempts):
             password_hash = hash_password(password)
@@ -78,6 +94,8 @@ class AccountService:
                     email,
                     name=name,
                     password_hash=password_hash,
+                    terms_version=terms_version,
+                    terms_accepted_at=utc_now(),
                 )
 
     def resend_confirmation(self, *, email: str, client: Client) -> None:
@@ -93,6 +111,8 @@ class AccountService:
             email=link.email,
             name=link.name,
             password_hash=link.password_hash,
+            terms_version=link.terms_version,
+            terms_accepted_at=link.terms_accepted_at,
         )
         limited = limits.confirmation_limits(token, client.address)
         attempts = limits.record(self._session, limited, limits.SIGN_IN)

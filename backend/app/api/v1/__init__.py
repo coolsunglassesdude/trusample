@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     routes_auth,
+    routes_consent,
     routes_datasets,
     routes_documents,
     routes_explanations,
@@ -20,6 +21,7 @@ from app.api.v1.errors import PREFIX
 
 router = APIRouter(prefix=PREFIX)
 router.include_router(routes_auth.router)
+router.include_router(routes_consent.router)
 router.include_router(routes_projects.router)
 router.include_router(routes_documents.router)
 router.include_router(routes_datasets.router)

@@ -898,6 +898,32 @@ class Account(Base):
         DateTime(timezone=True), default=utc_now
     )
     last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Which terms were accepted at sign-up. None for accounts from before there were any.
+    terms_version: Mapped[int | None]
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AiConsent(Base):
+    """Someone agreed to AI explanations. Kept when it ends, as long as the account."""
+
+    __tablename__ = "ai_consents"
+    __table_args__ = (
+        Index("ix_ai_consents_user_id", "user_id"),
+        Index(
+            "uq_ai_consents_current",
+            "user_id",
+            unique=True,
+            sqlite_where=text("ended_at IS NULL"),
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[str] = mapped_column(String(255))
+    version: Mapped[int]  # of the text that was agreed to
+    given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # When it was withdrawn, or replaced by consent to a newer text.
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AccountEmailKind(str, enum.Enum):
@@ -918,6 +944,8 @@ class AccountEmail(Base):
     # The account that a confirmation will create. None until a repeated one is sent.
     name: Mapped[str | None] = mapped_column(String(120))
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    terms_version: Mapped[int | None]
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # None until it is sent.
     token_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(

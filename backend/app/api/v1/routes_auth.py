@@ -38,6 +38,7 @@ def sign_up(accounts: AccountDep, client: ClientDep, body: RegistrationInput):
         name=body.name,
         email=body.email,
         password=body.password.get_secret_value(),
+        terms_version=body.terms_version,
         client=client,
     )
 

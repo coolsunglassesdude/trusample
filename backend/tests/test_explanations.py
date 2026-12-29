@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import anthropic
 import httpx2 as httpx
 import pytest
+from conftest import agree
 from sqlalchemy import update
 from test_mapping import assert_error, lab  # noqa: F401  (lab is a fixture)
 from test_validation import (  # noqa: F401  (check is a fixture)
@@ -19,9 +20,11 @@ from test_validation import (  # noqa: F401  (check is a fixture)
 )
 
 from app.database.models import ExplanationStatus, IssueExplanation, utc_now
+from app.explanation import consent as consent_module
 from app.explanation import service as service_module
 from app.explanation.checks import ExplanationText, find_problem
 from app.explanation.client import ClaudeClient
+from app.explanation.consent import CONSENT_VERSION
 
 # ruff: noqa: F811  (fixtures are used by name)
 
@@ -44,6 +47,7 @@ def explain_issue(issue, **changes):
 @pytest.fixture
 def claude(lab):
     """A simulated Claude API. Replace ``respond`` or ``write`` to change it."""
+    agree(lab.env.client)
 
     def write(content):
         return [explain_issue(issue) for issue in content["issues"]]
@@ -378,6 +382,20 @@ def test_unexpected_error_does_not_stay_pending(check, claude, explain, monkeypa
     body = explain(check.run["id"])
     assert body["issues"][0]["error"]["code"] == "explanation_failed"
     assert "secret" not in json.dumps(body)
+
+
+@pytest.mark.parametrize("version", [None, CONSENT_VERSION + 1])
+def test_nothing_is_sent_without_consent(check, claude, lab, saved, monkeypatch, version):
+    check(BAD, HEIGHT)
+    if version:  # the text has changed since
+        monkeypatch.setattr(consent_module, "CONSENT_VERSION", version)
+    else:
+        assert lab.env.client.delete("/api/v1/ai-consent").status_code == 200
+    run_id = check.run["id"]
+    response = lab.client.post(f"{lab.base}/validation-runs/{run_id}/explain")
+    assert_error(response, 403, "ai_consent_required")
+    assert claude.requests == []
+    assert saved(run_id)["totals"]["not_requested"] == saved(run_id, "report")["total"]
 
 
 def test_off_without_a_key(check, lab, saved, monkeypatch):

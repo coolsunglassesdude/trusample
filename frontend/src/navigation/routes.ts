@@ -23,6 +23,8 @@ export const routes = {
   signUp: "/sign-up",
   forgotPassword: "/forgot-password",
   verifyEmail: "/verify-email",
+  privacy: "/privacy",
+  terms: "/terms",
   /** Starts or continues Demo Mode, then opens the dashboard. */
   demo: "/demo",
   demoExit: "/demo/exit",

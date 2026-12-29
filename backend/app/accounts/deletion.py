@@ -22,6 +22,7 @@ from app.database.models import (
     AccountDevice,
     AccountEmail,
     AccountSession,
+    AiConsent,
     Project,
     ProjectMember,
 )
@@ -126,6 +127,7 @@ class AccountDeletionService:
         email = select(Account.email).where(Account.id == account_id).scalar_subquery()
         for statement in (
             delete(ProjectMember).where(ProjectMember.user_id == user_id),
+            delete(AiConsent).where(AiConsent.user_id == user_id),
             delete(AccountSession).where(AccountSession.account_id == account_id),
             delete(AccountDevice).where(AccountDevice.account_id == account_id),
             delete(AccountEmail).where(AccountEmail.email == email),

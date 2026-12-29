@@ -19,7 +19,7 @@ from app.database.models import (
     utc_now,
 )
 from app.documents.service import DELETE_DOCUMENT_FILE
-from app.jobs.queue import JobFailure, JobKind, JobQueue
+from app.jobs.queue import JobFailure, JobKind, JobQueue, delete_old_jobs
 from app.project_brain.deletion import DELETE_PROJECT_FILES
 from app.usage import delete_old_usage
 
@@ -68,6 +68,8 @@ def clean_up(session: Session, jobs: JobQueue) -> None:
                 session, (DELETE_PROJECT_FILES, DELETE_DOCUMENT_FILE)
             ),
         ),
+        # After the step above, so that no file is forgotten.
+        ("jobs", lambda: delete_old_jobs(session)),
     ):
         counts[name] = step()
         session.commit()

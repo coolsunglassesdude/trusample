@@ -7,6 +7,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from conftest import agree
 from sqlalchemy import event, func, insert, select
 from test_v1_accounts import (  # noqa: F401
     ANA,
@@ -132,6 +133,7 @@ def test_nothing_of_the_account_is_left(accounts, ben, lab, claude, caplog):  # 
     ana = person(accounts, ANA)
     ana_id = ana.id
     _, findings, _ = ana.fill()
+    agree(ana.browser)
     ana.explained(findings)
     assert ana.written("combined")["status"] == "ready"
     ana.open_project("Second")

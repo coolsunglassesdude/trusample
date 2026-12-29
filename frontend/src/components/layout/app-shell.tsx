@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleUser, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { DemoControls } from "@/components/demo/demo-controls";
 import { Walkthrough } from "@/components/demo/walkthrough";
@@ -89,6 +90,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               <div className="mx-auto max-w-7xl">{children}</div>
             </main>
+            <footer className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line px-4 py-3 text-[13px] text-muted sm:px-6 lg:px-8">
+              <Link href={routes.privacy} className="hover:text-ink">
+                Privacy Policy
+              </Link>
+              <Link href={routes.terms} className="hover:text-ink">
+                Terms of Service
+              </Link>
+            </footer>
             {demo === true && <Walkthrough />}
           </div>
         </div>

@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.explanation.checks import Answer
+from app.explanation.consent import Consent
 
 # Log codes and request IDs only: requests and answers hold research content.
 logger = logging.getLogger(__name__)
@@ -56,7 +57,10 @@ class ClaudeClient:
     def is_configured(self) -> bool:
         return self._client is not None
 
-    def ask(self, instructions: str, content: str) -> Reply:
+    def ask(self, instructions: str, content: str, *, consent: Consent) -> Reply:
+        """``consent`` is that of the person who asked. See ``consent.py``."""
+        if not isinstance(consent, Consent):
+            raise TypeError("Nothing may be sent to Claude without consent")
         try:
             message = self._client.beta.messages.create(
                 model=self._model,

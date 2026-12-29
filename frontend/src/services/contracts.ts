@@ -62,6 +62,8 @@ export interface Credentials {
 
 export interface Registration extends Credentials {
   name: string;
+  /** The version of the terms that was shown and accepted. */
+  termsVersion: number;
 }
 
 export interface AccountDetails {
@@ -248,13 +250,26 @@ export interface ValidationService {
   ): Promise<RunResults>;
 }
 
+export interface AiConsent {
+  /** The version of the information that explanations need consent to now. */
+  version: number;
+  /** Null when this person has not agreed to that version. */
+  givenAt: string | null;
+}
+
 export interface ExplanationService {
+  /** Null when no consent is needed, because nothing is sent to anyone. */
+  getConsent(): Promise<AiConsent | null>;
+  /** Fails when `version` is not the current one, because something else was shown then. */
+  giveConsent(version: number): Promise<AiConsent | null>;
+  withdrawConsent(): Promise<AiConsent | null>;
   /** Only reads. Opening a run must never ask Claude for anything. */
   get(projectId: string, runId: string): Promise<RunExplanations>;
   /**
    * Asks Claude to explain these findings and returns while it is still working. Call it only
    * when the researcher asks. Findings that already have an explanation get a new version.
    * If the usage limit has no room for all of them, only as many as fit are explained.
+   * The backend must refuse this without the person's consent.
    */
   generate(
     projectId: string,

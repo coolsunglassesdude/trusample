@@ -17,6 +17,7 @@ from app.database.explanation_repositories import ExplanationRepository
 from app.database.models import ExplanationStatus, IssueExplanation, utc_now
 from app.explanation.checks import ExplanationText, find_problem
 from app.explanation.client import ClaudeClient, ClaudeError, Reply
+from app.explanation.consent import Consent, ConsentService
 from app.explanation.context import Context, ContextBuilder
 from app.explanation.prompt import INSTRUCTIONS, PROMPT_VERSION
 from app.ingestion.storage import OriginalStorage
@@ -58,6 +59,7 @@ class ExplanationService:
     ):
         self._session = session
         self._claude = claude
+        self._consents = ConsentService(session)
         self._reports = IssueReportService(session, storage, settings)
         self._contexts = ContextBuilder(session)
         self._explanations = ExplanationRepository(session)
@@ -88,9 +90,9 @@ class ExplanationService:
         context = self._contexts.build(report, waiting)
         # Saved before asking, so that nobody pays twice for the same issues. This also
         # ends the transaction, so none is open while Claude answers.
-        records = self._claim(run_id, waiting, user_id)
+        records, consent = self._claim(run_id, waiting, user_id)
         try:
-            reply = self._claude.ask(INSTRUCTIONS, context.content)
+            reply = self._claude.ask(INSTRUCTIONS, context.content, consent=consent)
             outcomes = _check(reply, context, records)
         except Exception as error:  # nothing may stay "pending"
             if not isinstance(error, ClaudeError):
@@ -120,8 +122,11 @@ class ExplanationService:
 
     def _claim(
         self, run_id: uuid.UUID, issues: Sequence[ConsolidatedIssue], user_id: str
-    ) -> dict[str, IssueExplanation]:
-        """Mark the issues as pending. Return the records by issue ID."""
+    ) -> tuple[dict[str, IssueExplanation], Consent]:
+        """Mark the issues as pending. Return the records by issue ID.
+
+        Refused without consent to send them to Claude.
+        """
         records = {
             str(issue.view.issue.id): IssueExplanation(
                 run_id=run_id,
@@ -133,10 +138,11 @@ class ExplanationService:
             for issue in issues
         }
         with self._saving():
+            consent = self._consents.require(user_id)
             self._explanations.replace_unfinished(
                 list(records.values()), abandoned_before=utc_now() - _ABANDONED_AFTER
             )
-        return records
+        return records, consent
 
     def _save(
         self,
