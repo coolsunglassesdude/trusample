@@ -122,10 +122,12 @@ class JobWorker:
                     Job.status == JobStatus.QUEUED,
                     and_(Job.status == JobStatus.RUNNING, Job.lease_expires_at < now),
                 )
-                # Both are empty for jobs without a user.
+                # Both are empty for jobs without a user. Only this lane counts: someone
+                # whose explanations take long can still upload and validate.
                 other = aliased(Job)
                 is_users_turn = ~exists().where(
                     other.user_id == Job.user_id,
+                    other.kind.in_(kinds),
                     other.status == JobStatus.RUNNING,
                     or_(
                         other.lease_expires_at >= now, other.id.in_(list(self._active))
@@ -133,7 +135,7 @@ class JobWorker:
                 )
                 last_turn = (
                     select(func.max(other.finished_at))
-                    .where(other.user_id == Job.user_id)
+                    .where(other.user_id == Job.user_id, other.kind.in_(kinds))
                     .scalar_subquery()
                 )
                 job = session.execute(

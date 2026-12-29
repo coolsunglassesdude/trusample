@@ -7,7 +7,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from conftest import agree
+from conftest import agree, read_here
 from sqlalchemy import event, func, insert, select
 from test_v1_accounts import (  # noqa: F401
     ANA,
@@ -39,7 +39,9 @@ from app.database.models import (
     UsageEvent,
 )
 from app.database.repositories import ProjectRepository
+from app.ingestion import isolation
 from app.project_brain import projects as projects_service
+from app.usage import UsageLimits
 
 SIGNED_OUT = "You are not signed in any more."
 CHANGED = "Your projects have changed, so nothing was deleted."
@@ -119,6 +121,11 @@ def everything(env, *, without=()):
     return rows, sorted(env.stored_files())
 
 
+def stored_bytes(anyone, user_id=None):
+    with anyone.sessions() as session:
+        return UsageLimits(session, anyone.env.settings)._stored_bytes(user_id)
+
+
 # These tables count or work for everyone. They hold no names or addresses.
 COUNTING = ("jobs", "usage_events", "retired_numbers", "account_attempts")
 
@@ -140,6 +147,8 @@ def test_nothing_of_the_account_is_left(accounts, ben, lab, claude, caplog):  # 
     accounts.post("request-password-reset", email=ANA)
     accounts.work()
     assert everything(accounts.env, without=COUNTING) != before
+    assert [f for f in accounts.env.stored_files() if f.suffix == ".rows"]
+    assert stored_bytes(ana, ana_id) > 0
     assert ana.account() == {
         "name": "Ana", "email": ANA, "ownProjects": 2, "sharedProjects": 0,
     }  # fmt: skip
@@ -148,6 +157,7 @@ def test_nothing_of_the_account_is_left(accounts, ben, lab, claude, caplog):  # 
         ana.leave(own=2)
         accounts.work()
     assert everything(accounts.env, without=COUNTING) == before
+    assert stored_bytes(ben, ana_id) == 0
     rows, _ = everything(accounts.env)
     for table, records in rows.items():
         assert ANA not in str(records), table
@@ -158,6 +168,23 @@ def test_nothing_of_the_account_is_left(accounts, ben, lab, claude, caplog):  # 
     assert ANA not in caplog.text
     assert PASSWORD not in caplog.text
     assert ben.list()[0]["filename"] == "bens.txt"
+
+
+def test_an_account_deleted_while_a_dataset_is_prepared(lab, ben, monkeypatch):
+    before = everything(lab.env, without=COUNTING)[1], stored_bytes(ben)
+    lab.register()
+    calls = []
+
+    def read(stream, request, rows=None):
+        found = read_here(stream, request, rows)
+        if request["task"] == "table":
+            calls.append(lab.leave())
+        return found
+
+    monkeypatch.setattr(isolation, "_run", read)
+    lab.work()
+    assert len(calls) == 1
+    assert (sorted(lab.env.stored_files()), stored_bytes(ben)) == before
 
 
 def test_shared_projects_stay_with_their_files(lab, ben, claude):  # noqa: F811
@@ -188,7 +215,7 @@ def test_shared_projects_stay_with_their_files(lab, ben, claude):  # noqa: F811
         return {p for p in lab.env.stored_files() if shared in str(p)}
 
     before, files_before = seen(), files()
-    assert len(files_before) == 4
+    assert len(files_before) == 5  # 3 originals, prepared rows and a PDF
     details = lab.account()
     assert (details["ownProjects"], details["sharedProjects"]) == (1, 1)
     lab.leave(own=1, shared=1)

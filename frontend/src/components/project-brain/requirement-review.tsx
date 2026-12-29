@@ -30,6 +30,7 @@ interface RequirementReviewProps {
 /** The researcher decides which requirements may drive strict validation. */
 export function RequirementReview({ document, onChange }: RequirementReviewProps) {
   const { submit, saving, failure } = useSubmission();
+  const [lastDecided, setLastDecided] = useState<string>();
   const demo = useDemoMode();
   const { requirements } = document;
   const open = document.status === "needs_review";
@@ -37,6 +38,7 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
   function decide(requirement: MethodologyRequirement, choice: RequirementDecision) {
     // Pressing the current choice again clears it.
     const decision = requirement.decision === choice ? "pending" : choice;
+    setLastDecided(requirement.id);
     submit(
       () =>
         services.documents.decideRequirement(
@@ -84,14 +86,15 @@ export function RequirementReview({ document, onChange }: RequirementReviewProps
                   <DecisionBadge decision={requirement.decision} />
                 )}
               </div>
+              {/* Here, because the end of a long list is out of sight. */}
+              {failure && requirement.id === lastDecided && (
+                <div className="mt-2">
+                  <InlineError>{failure}</InlineError>
+                </div>
+              )}
             </li>
           ))}
         </ul>
-      )}
-      {failure && (
-        <div className="mt-2">
-          <InlineError>{failure}</InlineError>
-        </div>
       )}
 
       {open && (

@@ -15,6 +15,7 @@ from test_v1_project_deletion import Deleting
 
 from app.config import MB, Settings
 from app.database.models import (
+    Dataset,
     DatasetRun,
     Document,
     DocumentStatus,
@@ -258,6 +259,7 @@ def test_reports_use_storage(lab, ids):
     lab.written()
     with lab.sessions() as session:
         files = session.scalar(select(func.sum(ProjectFile.size_bytes)))
+        files += session.scalar(select(func.sum(Dataset.rows_bytes)))
         size = session.scalar(select(Report.size_bytes))
         assert size > 0
         assert UsageLimits(session, lab.env.settings)._stored_bytes("alice") == (

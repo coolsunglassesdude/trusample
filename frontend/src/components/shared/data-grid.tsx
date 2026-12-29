@@ -15,7 +15,14 @@ interface DataGridProps {
   highlight?: string | null;
 }
 
-/** Read-only cells, shown exactly as they are in the file. */
+/** The server cuts longer texts, and ends them with "…". */
+const MAX_TEXT_LENGTH = 500;
+
+function isCut(value: DataRow[number]): boolean {
+  return value !== null && value.length > MAX_TEXT_LENGTH && value.endsWith("…");
+}
+
+/** Read-only cells, shown as they are in the file. */
 export function DataGrid({
   caption,
   columns,
@@ -76,6 +83,12 @@ export function DataGrid({
           </tbody>
         </table>
       </div>
+      {rows.some((row) => row.some(isCut)) && (
+        <p className="border-t border-line px-4 py-2.5 text-[13px] text-muted">
+          Texts of more than {MAX_TEXT_LENGTH} characters are shortened here and end with “…”. The
+          checks and the original file have the whole text.
+        </p>
+      )}
     </Card>
   );
 }

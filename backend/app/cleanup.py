@@ -18,6 +18,7 @@ from app.database.models import (
     Job,
     utc_now,
 )
+from app.dataset.versions import PROCESS_VERSION
 from app.documents.service import DELETE_DOCUMENT_FILE
 from app.jobs.queue import JobFailure, JobKind, JobQueue, delete_old_jobs
 from app.project_brain.deletion import DELETE_PROJECT_FILES
@@ -65,7 +66,8 @@ def clean_up(session: Session, jobs: JobQueue) -> None:
         (
             "files_retried",
             lambda: jobs.retry_failed(
-                session, (DELETE_PROJECT_FILES, DELETE_DOCUMENT_FILE)
+                # The last one may have left unfinished files, or not found the original.
+                session, (DELETE_PROJECT_FILES, DELETE_DOCUMENT_FILE, PROCESS_VERSION)
             ),
         ),
         # After the step above, so that no file is forgotten.

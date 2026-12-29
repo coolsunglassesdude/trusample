@@ -90,6 +90,12 @@ def _signed_in_user_id(request: Request, settings: Settings) -> str:
 CurrentUserId = Annotated[str, Depends(get_current_user_id)]
 
 
+def limit_reads(request: Request, user_id: CurrentUserId) -> Iterator[None]:
+    """For the routes that answer with rows of a dataset."""
+    with request.app.state.reads.one_more(user_id):
+        yield
+
+
 def allow_accounts(request: Request, settings: SettingsDep) -> None:
     """For the routes that need no session."""
     if settings.auth_mode != "accounts":

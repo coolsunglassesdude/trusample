@@ -2,7 +2,7 @@ import { routes } from "@/navigation/routes";
 import { Detail, LegalLink, LegalList, LegalPage, LegalSection } from "./legal-page";
 
 /** Increase it whenever the meaning of the text below changes. */
-const PRIVACY_VERSION = 1;
+const PRIVACY_VERSION = 2;
 
 /**
  * Describes what the code does. Whoever changes what is stored, sent or deleted, or for how long,
@@ -49,7 +49,8 @@ export function PrivacyPolicy() {
           </li>
           <li>
             <strong>Research files:</strong> the original datasets and documents you upload, with
-            their file names, and the text and tables read from them.
+            their file names, the text read from documents, and a prepared copy of the rows of each
+            dataset, which is used to show and check them.
           </li>
           <li>
             <strong>Project information:</strong> names and descriptions of projects and experiments,
@@ -252,7 +253,12 @@ export function PrivacyPolicy() {
             cookies.
           </li>
           <li>Repeated sign-in attempts are limited.</li>
-          <li>Uploaded files are read in a separate, limited process.</li>
+          <li>
+            The server first checks an uploaded file&apos;s type and size, and whether it is damaged.
+            A separate process with a time limit then reads its contents. After that, TruSample works
+            with what this process saved: the text of a document, or a prepared copy of a
+            dataset&apos;s rows. Both are stored with the project and deleted with it.
+          </li>
           <li>
             A public TruSample server does not start with addresses that lack HTTPS, which protects
             data on its way.

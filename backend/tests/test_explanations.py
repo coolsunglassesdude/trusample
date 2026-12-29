@@ -20,7 +20,10 @@ from test_validation import (  # noqa: F401  (check is a fixture)
 )
 
 from app.database.models import ExplanationStatus, IssueExplanation, utc_now
+from app.explanation import client as client_module
 from app.explanation import consent as consent_module
+from app.explanation import context as context_module
+from app.explanation import request_size
 from app.explanation import service as service_module
 from app.explanation.checks import ExplanationText, find_problem
 from app.explanation.client import ClaudeClient
@@ -197,6 +200,80 @@ def test_research_is_relevant_and_labelled(check, claude, explain, lab, saved):
         "research", file, "paper.txt",
     )  # fmt: skip
     assert (source["title"], source["section"]) == ("Paper", "Methods")
+
+
+@pytest.fixture
+def limit(monkeypatch):
+    def change(characters):
+        for module in (request_size, client_module, context_module):
+            monkeypatch.setattr(module, "MAX_REQUEST_CHARACTERS", characters)
+
+    return change
+
+
+def length(body):
+    return len(body["system"]) + len(body["messages"][0]["content"])
+
+
+def test_long_methodology_and_research_are_left_out_in_order(
+    check, claude, explain, lab, limit
+):
+    groups = [("group", {"name": f"G{n} {'x' * 200}"}) for n in range(20)]
+    check(BAD, *groups, HEIGHT, SIZE)
+    run_id = check.run["id"]
+    note = {"kind": "background", "title": "Note", "content": "Heating " * 200}
+    assert lab.client.post(f"{lab.base}/research", json=note).status_code == 201
+    claude.respond = lambda _: claude.message([], stop_reason="max_tokens")
+    explain(run_id)
+    [complete] = claude.sent
+    assert complete["incomplete"] == []
+    [size] = [r for r in complete["verified_methodology"] if r["kind"] == "sample_size"]
+    cited = {issue["requirement_id"] for issue in complete["issues"]} - {None}
+    assert size["id"] in cited
+
+    most = length(claude.bodies[0]) - 1_000
+    limit(most)
+    explain(run_id)
+    shorter = claude.sent[1]
+    assert length(claude.bodies[1]) <= most
+    assert shorter["issues"] == complete["issues"]
+    assert shorter["background_research"] == complete["background_research"]
+    assert cited <= {r["id"] for r in shorter["verified_methodology"]}
+    assert shorter["incomplete"] == ["verified_methodology"]
+
+    # A requirement that was left out can't be named as a source.
+    [gone, *_] = [
+        r["id"]
+        for r in complete["verified_methodology"]
+        if r not in shorter["verified_methodology"]
+    ]
+    claude.respond = lambda content: claude.message([{
+        "type": "text",
+        "text": json.dumps({"explanations": [
+            explain_issue(issue, source_ids=[gone]) for issue in content["issues"]
+        ]}),
+    }])  # fmt: skip
+    body = explain(run_id)
+    assert body["totals"]["completed"] == 0
+
+
+def test_fewer_issues_at_a_time_if_they_are_too_long(check, claude, explain, limit):
+    check(BAD, HEIGHT, SIZE)
+    run_id = check.run["id"]
+    claude.respond = lambda _: claude.message([], stop_reason="max_tokens")
+    explain(run_id)
+    [all_issues] = [sent["issues"] for sent in claude.sent]
+    alone = {**claude.sent[0], "verified_methodology": [], "issues": all_issues[:1]}
+    limit(len(claude.bodies[0]["system"]) + len(json.dumps(alone)) + 250)
+    explain(run_id)
+    assert claude.sent[1]["issues"] == all_issues[:1]
+    assert len(claude.sent) == 2
+
+    limit(100)  # not even one fits
+    body = explain(run_id)
+    assert len(claude.sent) == 2
+    assert body["issues"][0]["status"] == "failed"
+    assert body["issues"][0]["error"]["code"] == "claude_request_too_long"
 
 
 def test_methodology_is_the_one_the_run_used(check, claude, explain):

@@ -315,6 +315,28 @@ def test_work_for_a_deleted_account_stops_in_a_shared_project(accounts, claude_f
     assert sent.bodies == []
 
 
+def test_an_account_deleted_between_the_groups(accounts, claude_for, monkeypatch):
+    monkeypatch.setattr(findings_module, "FINDINGS_PER_REQUEST", 1)
+    ana, ben = person(accounts, ANA), person(accounts, BEN)
+    ana.share_with(ben.id)
+    _, findings, _ = ana.fill()
+    sent = claude_for(ana)
+    ana.generate(findings)
+    ana.worker.run_next()
+    ana.leave(own=0, shared=1)
+    accounts.work()
+    assert len(sent.bodies) == 1
+    with ana.sessions() as session:
+        found = session.scalars(select(ExplanationRequest.status)).all()
+        used = session.scalars(
+            select(UsageEvent.amount).where(UsageEvent.kind == UsageKind.EXPLANATION)
+        ).all()
+    assert sorted(status.value for status in found) == ["completed"] + ["failed"] * (
+        len(findings) - 1
+    )
+    assert used == [1]
+
+
 @pytest.fixture
 def claude_for():
     def build(someone):
@@ -347,8 +369,10 @@ def test_exactly_what_is_sent(lab, claude):
         return {key for item in items for key in item}
 
     assert set(sent) == {
-        "study", "verified_methodology", "background_research", "issues",
+        "study", "verified_methodology", "background_research", "issues", "incomplete",
     }  # fmt: skip
+    # Only ever our own names of the parts that were shortened.
+    assert sent["incomplete"] == []
     assert set(sent["study"]) == {"project", "experiment"}
     assert keys(sent["verified_methodology"]) == {"id", "kind", "statement", "source"}
     assert keys(sent["background_research"]) == {"id", "source", "text"}

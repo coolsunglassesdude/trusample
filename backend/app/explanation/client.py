@@ -9,13 +9,16 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.explanation.checks import Answer
 from app.explanation.consent import Consent
+from app.explanation.request_size import MAX_REQUEST_CHARACTERS
 
 # Log codes and request IDs only: requests and answers hold research content.
 logger = logging.getLogger(__name__)
 
 _MAX_TOKENS = 16_000  # includes Claude's thinking
 _TIMEOUT_SECONDS = 240.0
-_MAX_RETRIES = 1  # by the SDK, for busy or unreachable servers
+# By the SDK. It would send the same findings again, also after a timeout, and without
+# looking whether the consent was withdrawn meanwhile.
+_MAX_RETRIES = 0
 # If a safety filter wrongly stops harmless research, another model is tried.
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -61,6 +64,15 @@ class ClaudeClient:
         """``consent`` is that of the person who asked. See ``consent.py``."""
         if not isinstance(consent, Consent):
             raise TypeError("Nothing may be sent to Claude without consent")
+        # Whoever wrote the request should have shortened it. This is the last chance.
+        length = len(instructions) + len(content)
+        if length > MAX_REQUEST_CHARACTERS:
+            logger.error("Request to Claude is too long characters=%d", length)
+            raise ClaudeError(
+                "claude_request_too_long",
+                "There is too much information about this to send to Claude, so nothing "
+                "was sent.",
+            )
         try:
             message = self._client.beta.messages.create(
                 model=self._model,

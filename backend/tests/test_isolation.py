@@ -96,7 +96,9 @@ def script(monkeypatch):
 
 @real_process
 @pytest.mark.parametrize("file_type", ["txt", "pdf", "docx", "csv", "xlsx"])
-def test_every_type_gives_the_same_as_without_a_process(opened, xlsx_bytes, file_type):
+def test_every_type_gives_the_same_as_without_a_process(
+    opened, xlsx_bytes, tmp_path, file_type
+):
     content = {
         "txt": "Methods\nPlants were 5 µm – tall.\n".encode(),
         "pdf": make_pdf([(72, 700, 12, "Plants were grown.")]),
@@ -112,22 +114,32 @@ def test_every_type_gives_the_same_as_without_a_process(opened, xlsx_bytes, file
     limits = {name: getattr(settings(), name) for name in isolation._LIMITS}
     for task, options in tasks.items():
         options = {"file_type": file_type, **options}
+        here = io.BytesIO() if task == "table" else None
+        there = (tmp_path / "rows").open("x+b") if task == "table" else None
         expected = read_here(
-            io.BytesIO(content), {"task": task, "options": options, "limits": limits}
+            io.BytesIO(content),
+            {"task": task, "options": options, "limits": limits},
+            here,
         )
-        assert read_apart(task, opened(content), settings(), **options) == (
-            expected["result"]
-        )
+        found = read_apart(task, opened(content), settings(), rows=there, **options)
+        assert found == expected["result"]
+        if there:
+            with there:
+                assert there.read() == b""  # it is at the end
+                there.seek(0)
+                assert there.read() == here.getvalue() != b""
 
 
 @real_process
-def test_known_problems_keep_their_message(opened):
+def test_known_problems_keep_their_message(opened, tmp_path):
     with pytest.raises(ParseError) as unreadable:
         read_apart("content", opened(b" \n"), settings(), file_type="txt")
     assert unreadable.value.code == "empty_document"
     options = {"file_type": "csv", "sheet_name": None, "header_row": None}
-    with pytest.raises(InvalidError) as refused:
-        read_apart("table", opened(CSV), settings(max_dataset_cells=1), **options)
+    limited = settings(max_dataset_cells=1)
+    with (tmp_path / "rows").open("x+b") as rows:
+        with pytest.raises(InvalidError) as refused:
+            read_apart("table", opened(CSV), limited, rows=rows, **options)
     assert refused.value.code == "dataset_too_large"
 
 
@@ -274,10 +286,10 @@ def test_the_time_is_for_both_readings_of_a_dataset(make_env, monkeypatch):
 
 @pytest.mark.parametrize("task", ["content", "table"])
 def test_a_dataset_that_is_too_slow_says_so(data, monkeypatch, task):
-    def run(stream, request):
+    def run(stream, request, rows):
         if request["task"] == task:
             raise subprocess.TimeoutExpired("python", 120)
-        return read_here(stream, request)
+        return read_here(stream, request, rows)
 
     monkeypatch.setattr(isolation, "_run", run)
     overview = data.read()

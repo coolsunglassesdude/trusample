@@ -11,12 +11,13 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import BinaryIO
 
 from app.config import Settings
 from app.dataset.profile import profile_table
 from app.dataset.reading import locate_table, open_table
+from app.dataset.rows import RowsWriter
 from app.ingestion.errors import ParseError
 from app.ingestion.isolation import REQUEST_VARIABLE
 from app.ingestion.parsers import EXTRACTORS, PARSERS
@@ -38,17 +39,26 @@ def read_table(
     stream: BinaryIO,
     settings: Settings,
     *,
+    rows: BinaryIO,
     file_type: str,
     sheet_name: str | None,
     header_row: int | None,
 ) -> dict:
-    """Describe a table. Without a header row, find the file's only table first."""
+    """Describe a table, and copy its rows to ``rows``.
+
+    Without a header row, find the file's only table first.
+    """
     if header_row is None:
         sheet_name, header_row = locate_table(stream, file_type)
     with open_table(
         stream, file_type, sheet_name=sheet_name, header_row=header_row
     ) as table:
-        inspection, profile = profile_table(table, max_cells=settings.max_dataset_cells)
+        writer = RowsWriter(rows, max_bytes=settings.max_prepared_dataset_bytes)
+        inspection, profile = profile_table(
+            replace(table, rows=writer.watch(table.rows)),
+            max_cells=settings.max_dataset_cells,
+        )
+        writer.finish()
         return {
             "sheet_name": table.sheet_name,
             "header_row": header_row,
@@ -60,11 +70,12 @@ def read_table(
 TASKS: dict[str, Callable[..., dict]] = {"content": read_content, "table": read_table}
 
 
-def answer(stream: BinaryIO, request: dict) -> dict:
+def answer(stream: BinaryIO, request: dict, rows: BinaryIO | None = None) -> dict:
     """The result, or the error in a form that can be sent to the server."""
     settings = Settings(_env_file=None, **request["limits"])
+    options = request["options"] | ({"rows": rows} if rows else {})
     try:
-        return {"result": TASKS[request["task"]](stream, settings, **request["options"])}
+        return {"result": TASKS[request["task"]](stream, settings, **options)}
     except BrainError as error:
         return {"error": "refused", "code": error.code, "message": error.message}
     except ParseError as error:
@@ -79,11 +90,15 @@ def answer(stream: BinaryIO, request: dict) -> dict:
 def main() -> None:
     request = json.loads(os.environ[REQUEST_VARIABLE])
     _limit(request["seconds"], request["memory_bytes"])
-    # Nothing that a library prints may end up in the answer.
-    output = os.fdopen(os.dup(1), "wb")
-    os.dup2(2, 1)
-    with open(0, "rb", closefd=False) as stream:
-        data = json.dumps(answer(stream, request)).encode()
+    # Nothing that a library prints may end up in the answer or among the rows.
+    output, rows = (os.fdopen(os.dup(number), "wb") for number in (1, 2))
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    for number in (1, 2):
+        os.dup2(nowhere, number)
+    with rows, open(0, "rb", closefd=False) as stream:
+        data = json.dumps(
+            answer(stream, request, rows if request["has_rows"] else None)
+        ).encode()
     with output:
         output.write(data)
 

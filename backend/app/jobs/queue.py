@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Job, JobStatus, utc_now
 
-# Each lane has its own workers, so that slow files can't delay a password reset.
-Lane = Literal["email", "files", "general"]
+# Each lane has its own workers, so that slow files can't delay a password reset, and
+# waiting for Claude delays neither a validation nor a deletion.
+Lane = Literal["email", "files", "explanations", "general"]
 # Long enough to look into a failure. Whatever a job was about has its own status.
 _KEPT = timedelta(days=30)
 
@@ -60,8 +61,9 @@ class JobQueue:
         Call it in the transaction that saves the record the job is about, so that
         neither can exist without the other. ``payload`` may hold IDs only.
 
-        Jobs with the same ``user_id`` run one at a time, and users take turns. Give an
-        ``id`` if the job may exist only once: the database refuses a second one.
+        In each lane, jobs with the same ``user_id`` run one at a time, and users take
+        turns. Give an ``id`` if the job may exist only once: the database refuses a
+        second one.
         """
         if name not in self.kinds:
             raise ValueError(f"Job kind {name!r} is not registered")

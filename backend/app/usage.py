@@ -5,7 +5,11 @@ doesn't start the count again. Storage and projects are counted as they are now.
 """
 
 import logging
+import threading
 import uuid
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 
 from sqlalchemy import delete, func, select, update
@@ -13,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import MB, Settings
 from app.database.models import (
+    Dataset,
     ProjectFile,
     ProjectMember,
     Report,
@@ -85,6 +90,12 @@ class UsageLimits:
         self._lock()
         self._check_uploads(user_id)
         self._add(UsageKind.UPLOAD, user_id)
+
+    def add_rows(self, user_id: str, size_bytes: int, *, may_refuse: bool) -> None:
+        """The prepared copy of a dataset, which must already be in the session."""
+        self._lock()
+        if may_refuse:
+            self._check_storage(user_id, size_bytes, is_saved=True)
 
     def add_run(self, user_id: str) -> None:
         self._lock()
@@ -188,11 +199,12 @@ class UsageLimits:
     def _stored_bytes(self, user_id: str | None = None) -> int:
         """Of one person, or of everyone."""
         total = 0
-        for model, owner in (
-            (ProjectFile, ProjectFile.uploaded_by),
-            (Report, Report.requested_by),
+        for size, owner in (
+            (ProjectFile.size_bytes, ProjectFile.uploaded_by),
+            (Dataset.rows_bytes, Dataset.created_by),
+            (Report.size_bytes, Report.requested_by),
         ):
-            query = select(func.coalesce(func.sum(model.size_bytes), 0))
+            query = select(func.coalesce(func.sum(size), 0))
             if user_id is not None:
                 query = query.where(owner == user_id)
             total += int(self._session.scalar(query))
@@ -233,6 +245,33 @@ class UsageLimits:
             self._session.add(UsageLock(id=1))
             self._session.flush()
         delete_old_usage(self._session)
+
+
+class SimultaneousReads:
+    """Keeps one person from occupying every thread of this server with large answers."""
+
+    def __init__(self, limit: int):
+        self._limit = limit
+        self._lock = threading.Lock()
+        self._counts: Counter[str] = Counter()
+
+    @contextmanager
+    def one_more(self, user_id: str) -> Iterator[None]:
+        with self._lock:
+            if self._counts[user_id] >= self._limit:
+                raise LimitError(
+                    429,
+                    "too_many_reads",
+                    "You are opening too many tables at the same time. Try again.",
+                )
+            self._counts[user_id] += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._counts[user_id] -= 1
+                if not self._counts[user_id]:
+                    del self._counts[user_id]
 
 
 def delete_old_usage(session: Session) -> int:

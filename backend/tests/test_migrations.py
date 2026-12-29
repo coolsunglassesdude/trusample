@@ -1,3 +1,4 @@
+import json
 import uuid
 from pathlib import Path
 
@@ -658,4 +659,75 @@ def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     assert new_rows == rows | {"account_devices": []}
     command.downgrade(config, "0018")
     assert _contents(engine) == (tables, rows)
+    engine.dispose()
+
+
+def test_prepared_rows_can_be_added_and_rolled_back(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'rows.db').as_posix()}"
+    monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.upgrade(config, "0024")
+    engine = create_db_engine(url)
+    with Session(engine) as session:
+        project = _add_old_project(session).hex
+        session.commit()
+    now = "2026-01-01 00:00:00.000000"
+    with engine.begin() as connection:
+
+        def add(statement, **values):
+            connection.execute(text(statement), {"p": project, "now": now} | values)
+
+        add(
+            "INSERT INTO experiments (id, project_id, name, created_by, created_at)"
+            " VALUES (:p, :p, 'Trial', 'alice', :now)"
+        )
+        add(
+            "INSERT INTO named_datasets (id, project_id, experiment_id, name, name_key,"
+            " description, created_by, created_at)"
+            " VALUES (:p, :p, :p, 'Yield', 'yield', '', 'alice', :now)"
+        )
+        for number, status in enumerate(("processed", "failed", "processing"), 1):
+            values = {"id": str(number) * 32, "n": number, "status": status}
+            add(
+                "INSERT INTO project_files (id, project_id, original_filename,"
+                " source_type, lineage_key, version, file_type, size_bytes, sha256,"
+                " storage_key, processing_status, uploaded_by, uploaded_at) VALUES"
+                " (:id, :p, 'a.csv', 'local_upload', 'a', :n, 'csv', 20, 'x', :id,"
+                " 'completed', 'bob', :now)",
+                **values,
+            )
+            if status == "processed":
+                add(
+                    "INSERT INTO datasets (id, project_id, experiment_id, file_id,"
+                    " file_version, header_row, inspection, created_by, created_at)"
+                    " VALUES (:id, :p, :p, :id, 1, 1, '{}', 'bob', :now)",
+                    **values,
+                )
+            add(
+                "INSERT INTO dataset_versions (id, dataset_id, version, file_id, status,"
+                " table_id) VALUES (:id, :p, :n, :id, :status, :table)",
+                table=values["id"] if status == "processed" else None,
+                **values,
+            )
+    tables, rows = _contents(engine)
+
+    command.upgrade(config, "0025")
+    _, new_rows = _contents(engine)
+    jobs = new_rows.pop("jobs")
+    assert rows.pop("jobs") == []
+    assert new_rows == rows | {"datasets": [(*rows["datasets"][0], None, None)]}
+    assert len(jobs) == 1  # only what was read needs a copy
+    with engine.connect() as connection:
+        kind, payload, user, status = connection.execute(
+            text("SELECT kind, payload, user_id, status FROM jobs")
+        ).one()
+        assert (kind, user, status) == ("process_dataset_version", "bob", "queued")
+        assert json.loads(payload) == {
+            "version_id": str(uuid.UUID("1" * 32)),
+            "project_id": str(uuid.UUID(project)),
+        }
+    command.downgrade(config, "0024")
+    old_tables, old_rows = _contents(engine)
+    assert old_tables == tables
+    assert old_rows == rows | {"jobs": jobs}  # the code from before ignores that job
     engine.dispose()

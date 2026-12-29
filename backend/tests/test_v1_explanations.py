@@ -320,7 +320,7 @@ def test_finished_groups_are_saved_and_an_outage_stops_the_rest(lab, claude):
     assert len(claude.bodies) == 2  # the third group was not tried
 
 
-def test_an_interrupted_request_continues_where_it_was(lab, claude):
+def test_an_interrupted_request_continues_with_the_next_group(lab, claude):
     ids = many(lab)
     respond = claude.respond
 
@@ -344,9 +344,11 @@ def test_an_interrupted_request_continues_where_it_was(lab, claude):
         )
         session.commit()
     lab.work()
-    assert states(lab.explanations()) == ["completed"] * 12
-    assert lab.count(FindingExplanation) == 12
-    assert [len(sent["issues"]) for sent in claude.sent] == [5, 5, 5, 2]
+    # Claude may have got the second group, so it is not sent again.
+    found = states(lab.explanations())
+    assert found == ["completed"] * 5 + ["failed"] * 5 + ["completed"] * 2
+    assert lab.count(FindingExplanation) == 7
+    assert [len(sent["issues"]) for sent in claude.sent] == [5, 5, 2]
 
 
 def test_nobody_pays_twice_for_simultaneous_requests(lab, claude, ids):

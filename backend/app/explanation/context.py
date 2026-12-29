@@ -4,7 +4,6 @@ The raw dataset is never sent, only the issues with their first few affected val
 File names and user IDs are left out as well.
 """
 
-import json
 import re
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
@@ -15,6 +14,8 @@ from sqlalchemy.orm import Session
 from app.database.brain_repositories import ExperimentRepository, ResearchRepository
 from app.database.models import ProjectFile, ResearchItem
 from app.database.repositories import FileRepository, ProjectRepository
+from app.explanation.prompt import INSTRUCTIONS
+from app.explanation.request_size import MAX_REQUEST_CHARACTERS, Space, to_json
 from app.ingestion.passages import Block, build_passages
 from app.issues.consolidation import ConsolidatedIssue
 from app.issues.service import IssueReport
@@ -27,6 +28,8 @@ from app.project_brain.methodology import (
 _MAX_ROWS = 20
 _MAX_RESEARCH_ITEMS = 50
 _MAX_RESEARCH_CHARACTERS = 20_000
+_METHODOLOGY = "verified_methodology"
+_RESEARCH = "background_research"
 _WORD = re.compile(r"[^\W\d_]{4,}")
 
 
@@ -35,6 +38,11 @@ class Context:
     content: str  # the JSON sent to Claude
     # By the short ID that Claude uses: where each requirement or excerpt came from.
     sources: dict[str, dict]
+
+    @property
+    def is_too_long(self) -> bool:
+        """Even without anything that can be left out, so with fewer issues it may fit."""
+        return len(INSTRUCTIONS) + len(self.content) > MAX_REQUEST_CHARACTERS
 
 
 @dataclass(frozen=True)
@@ -76,41 +84,56 @@ class ContextBuilder:
             dataset.project_id, dataset.experiment_id, _search_words(report, issues)
         )
 
-        sources = {
-            names[view.requirement.id]: _requirement_source(view)
-            for view in requirements
-        }
-        research = []
-        for number, excerpt in enumerate(excerpts, start=1):
-            sources[f"B{number}"] = _research_source(excerpt)
-            research.append(
-                {
-                    "id": f"B{number}",
-                    "kind": excerpt.item.kind.value,
-                    "title": excerpt.item.title,
-                    "section": excerpt.section,
-                    "text": excerpt.text,
-                }
-            )
         project = self._projects.get(dataset.project_id)
         experiment = self._experiments.get(dataset.project_id, dataset.experiment_id)
         content = {
             "study": {"project": project.name, "experiment": experiment.name},
-            "verified_methodology": [
-                {
-                    "id": names[view.requirement.id],
-                    "kind": view.requirement.kind.value,
-                    "value": view.requirement.value,
-                    "page": view.requirement.source_page,
-                    "section": view.requirement.source_section,
-                    "quote": view.requirement.source_quote,
-                }
-                for view in requirements
-            ],
-            "background_research": research,
+            _METHODOLOGY: [],
+            _RESEARCH: [],
+            "incomplete": [_METHODOLOGY, _RESEARCH],
             "issues": [_describe(issue, names) for issue in issues],
         }
-        return Context(json.dumps(content, ensure_ascii=False), sources)
+        space = Space(INSTRUCTIONS, content)
+
+        # In the order of their importance: whatever comes last is left out first.
+        cited = {issue["requirement_id"] for issue in content["issues"]}
+        described = {
+            names[view.requirement.id]: {
+                "id": names[view.requirement.id],
+                "kind": view.requirement.kind.value,
+                "value": view.requirement.value,
+                "page": view.requirement.source_page,
+                "section": view.requirement.source_section,
+                "quote": view.requirement.source_quote,
+            }
+            for view in requirements
+        }
+        chosen = {n for n in described if n in cited and space.take(described[n])}
+        sources = {}
+        for number, excerpt in enumerate(excerpts, start=1):
+            item = {
+                "id": f"B{number}",
+                "kind": excerpt.item.kind.value,
+                "title": excerpt.item.title,
+                "section": excerpt.section,
+                "text": excerpt.text,
+            }
+            if space.take(item):
+                content[_RESEARCH].append(item)
+                sources[item["id"]] = _research_source(excerpt)
+        chosen |= {n for n in described if n not in cited and space.take(described[n])}
+        content[_METHODOLOGY] = [r for name, r in described.items() if name in chosen]
+        sources |= {
+            names[view.requirement.id]: _requirement_source(view)
+            for view in requirements
+            if names[view.requirement.id] in chosen
+        }
+        content["incomplete"] = [
+            part
+            for part, count in ((_METHODOLOGY, len(described)), (_RESEARCH, len(excerpts)))
+            if len(content[part]) < count
+        ]
+        return Context(to_json(content), sources)
 
     def _excerpts(
         self, project_id: uuid.UUID, experiment_id: uuid.UUID, words: set[str]

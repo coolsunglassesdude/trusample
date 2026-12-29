@@ -111,7 +111,11 @@ export function DatasetScreen({ projectId, datasetId }: DatasetScreenProps) {
       />
       <div className="space-y-6">
         {overview.stale && <StaleNotice onRetry={overview.reload} />}
-        <DatasetContent overview={overview.data} onChange={overview.replace} />
+        <DatasetContent
+          overview={overview.data}
+          onChange={overview.replace}
+          onReload={overview.reload}
+        />
       </div>
     </>
   );
@@ -169,9 +173,11 @@ const PANELS = ["working-copy", "log", "research"] as const;
 function DatasetContent({
   overview,
   onChange,
+  onReload,
 }: {
   overview: DatasetOverview;
   onChange: (next: DatasetOverview) => void;
+  onReload: () => void;
 }) {
   const [params, setParams] = useQueryParams();
   const panel = parseOption(params.get("panel"), PANELS);
@@ -199,7 +205,7 @@ function DatasetContent({
       )}
       <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-8">
-          {!inspection && <NotInspected overview={overview} />}
+          {!inspection && <NotInspected overview={overview} onReload={onReload} />}
           {inspection && (
             <>
               <Section id="preview" title="Data preview">
@@ -270,13 +276,30 @@ function DatasetContent({
   );
 }
 
-function NotInspected({ overview }: { overview: DatasetOverview }) {
+function NotInspected({
+  overview,
+  onReload,
+}: {
+  overview: DatasetOverview;
+  onReload: () => void;
+}) {
   if (overview.dataset.status === "processing") {
     return (
       <LoadingRegion label="Processing dataset">
         <p className="text-muted">This dataset is being processed. Its contents appear here soon.</p>
         <Skeleton className="h-80" />
       </LoadingRegion>
+    );
+  }
+  if (overview.dataset.status === "processed") {
+    // It was inspected before, so uploading it again is not the first thing to try.
+    return (
+      <EmptyState
+        icon={FileWarning}
+        title="The data is not available at the moment"
+        description={overview.inspectionError ?? "Try again in a moment."}
+        action={<Button onClick={onReload}>Try again</Button>}
+      />
     );
   }
   return (

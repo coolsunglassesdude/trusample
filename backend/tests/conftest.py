@@ -18,10 +18,10 @@ XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV = b"plant_id,height_cm\r\nP1,12.5\r\nP2,\r\n"
 
 
-def read_here(stream, request):
+def read_here(stream, request, rows=None):
     """What the separate process does, without starting one."""
     request = json.loads(json.dumps(request))
-    return json.loads(json.dumps(reader.answer(stream, request)))
+    return json.loads(json.dumps(reader.answer(stream, request, rows)))
 
 
 @pytest.fixture(autouse=True)
@@ -82,6 +82,10 @@ def make_env(tmp_path):
         def stored_files():
             return [p for p in settings.storage_dir.rglob("*") if p.is_file()]
 
+        def originals():
+            """Without the prepared copies of datasets, see test_prepared_rows.py."""
+            return [p for p in stored_files() if p.suffix not in (".rows", ".part")]
+
         return SimpleNamespace(
             app=app,
             client=client,
@@ -90,6 +94,7 @@ def make_env(tmp_path):
             upload=upload,
             records=records,
             stored_files=stored_files,
+            originals=originals,
         )
 
     yield build

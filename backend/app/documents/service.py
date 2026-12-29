@@ -51,11 +51,16 @@ logger = logging.getLogger(__name__)
 
 PROCESS_DOCUMENT = "process_document"
 DELETE_DOCUMENT_FILE = "delete_document_file"
+# As in the frontend. Explanations and mappings load all of them.
+MAX_CONFIRMED_REQUIREMENTS = 200
 # As in the frontend. Research context may also be data.
 FORMATS = {
     DocumentCategory.METHODOLOGY: ("pdf", "docx", "txt"),
     DocumentCategory.RESEARCH_CONTEXT: ("pdf", "docx", "txt", "csv", "xlsx"),
 }
+_LIMIT = (
+    f"A document can have up to {MAX_CONFIRMED_REQUIREMENTS} confirmed requirements."
+)
 
 
 @dataclass(frozen=True)
@@ -252,6 +257,7 @@ class DocumentService:
         user_id: str,
     ) -> DocumentDetailsView:
         with self._reviewing(project_id, document_id):
+            self._require_room(document_id)
             existing = self._requirements(document_id)
             self._session.add(
                 DocumentRequirement(
@@ -284,6 +290,9 @@ class DocumentService:
                     "requirement_not_found", "This requirement does not exist."
                 )
             is_decided = decision is not RequirementDecision.PENDING
+            confirmed = RequirementDecision.CONFIRMED
+            if decision is confirmed and requirement.decision is not confirmed:
+                self._require_room(document_id)
             requirement.decision = decision
             requirement.decided_by = user_id if is_decided else None
             requirement.decided_at = utc_now() if is_decided else None
@@ -294,7 +303,7 @@ class DocumentService:
     ) -> DocumentDetailsView:
         """Allow confirmed requirements to be used, and lock this version."""
         with self._reviewing(project_id, document_id) as view:
-            decisions = {r.decision for r in self._requirements(document_id)}
+            decisions = [r.decision for r in self._requirements(document_id)]
             if RequirementDecision.PENDING in decisions:
                 raise ConflictError(
                     "undecided_requirements", "Decide on every requirement first."
@@ -302,6 +311,13 @@ class DocumentService:
             if RequirementDecision.CONFIRMED not in decisions:
                 raise ConflictError(
                     "no_confirmed_requirements", "Confirm at least one requirement first."
+                )
+            # Possible in documents from before there was a limit.
+            count = decisions.count(RequirementDecision.CONFIRMED)
+            if count > MAX_CONFIRMED_REQUIREMENTS:
+                raise ConflictError(
+                    "too_many_requirements",
+                    f"{_LIMIT} Reject {count - MAX_CONFIRMED_REQUIREMENTS} first.",
                 )
             view.document.status = DocumentStatus.PROCESSED
             view.document.verified_by = user_id
@@ -388,6 +404,19 @@ class DocumentService:
             .where(DocumentRequirement.document_id == document_id)
             .order_by(DocumentRequirement.position)
         ).all()
+
+    def _require_room(self, document_id: uuid.UUID) -> None:
+        """For one more. Only while the document is locked by ``_reviewing``."""
+        count = self._session.scalar(
+            select(func.count())
+            .select_from(DocumentRequirement)
+            .where(
+                DocumentRequirement.document_id == document_id,
+                DocumentRequirement.decision == RequirementDecision.CONFIRMED,
+            )
+        )
+        if count >= MAX_CONFIRMED_REQUIREMENTS:
+            raise ConflictError("too_many_requirements", f"{_LIMIT} Reject one first.")
 
     def _saving(self):
         return transaction(

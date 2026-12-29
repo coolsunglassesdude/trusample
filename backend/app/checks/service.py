@@ -45,6 +45,7 @@ from app.database.models import (
     utc_now,
 )
 from app.database.numbers import next_number
+from app.dataset.reading import Table
 from app.dataset.research_set import PassageView, ResearchSetService, search_terms
 from app.dataset.variable_mapping import MethodologyChoice, VariableMappingService
 from app.dataset.versions import DataRow, DatasetVersionService, VersionView
@@ -70,6 +71,7 @@ _ACTIVE = (RunStatus.QUEUED, RunStatus.RUNNING)
 _WITH_CONTEXT = {"range_logic", "statistical_anomalies", "expected_ranges"}
 RELATED_RESEARCH = "Related research context"  # the label of that evidence
 _MAX_PASSAGES = 3
+MAX_AFFECTED_ROWS = 200
 _START_ATTEMPTS = 5
 
 
@@ -248,7 +250,9 @@ class DatasetRunService:
             started_at=utc_now(),
         )
         self._session.add(run)
-        self._jobs.add(self._session, VALIDATE_DATASET, {"run_id": str(run.id)})
+        self._jobs.add(
+            self._session, VALIDATE_DATASET, {"run_id": str(run.id)}, user_id=user_id
+        )
         self._usage.add_run(user_id)
         return run
 
@@ -305,13 +309,17 @@ class DatasetRunService:
     def affected_rows(
         self, project_id: uuid.UUID, finding_code: str
     ) -> tuple[Sequence[str], Sequence[tuple[int, DataRow]]]:
-        """The columns, and each affected row with its number in the file."""
+        """The columns, and the first affected rows with their numbers in the file.
+
+        The finding itself has the numbers of all of them.
+        """
         view, finding = self._finding(project_id, finding_code)
         version = self._versions.get_read(project_id, view.dataset.id, view.version)
         columns = [column.name for column in version.profile.columns]
         if not finding.rows:
             return columns, []
-        return columns, self._versions.numbered_rows(version, finding.rows)
+        shown = sorted(finding.rows)[:MAX_AFFECTED_ROWS]
+        return columns, self._versions.numbered_rows(version, shown)
 
     # Reviewing
 
@@ -465,8 +473,9 @@ class DatasetRunService:
         )
 
     def _read(self, view: VersionView) -> CheckedTable:
-        with self._versions.open_table(view) as table:
-            return read_table(table, [column.name for column in view.profile.columns])
+        names = [column.name for column in view.profile.columns]
+        with self._versions.prepared_rows(view) as rows:
+            return read_table(Table(None, names, rows.all(), fixed_width=False), names)
 
     def _passages(
         self, run: DatasetRun, names: Collection[str]

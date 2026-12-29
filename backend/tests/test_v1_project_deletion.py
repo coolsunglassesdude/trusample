@@ -129,7 +129,8 @@ def test_everything_disappears_from_the_website_and_the_disk(lab, claude):  # no
     assert set(states(lab.explained(findings))) == {"completed"}
     report = lab.written("combined", run=run)
     assert report["status"] == "ready"
-    assert len(lab.env.stored_files()) == len(kept_files) + 4  # 3 originals and a PDF
+    assert len(lab.env.stored_files()) == len(kept_files) + 5
+    # 3 originals, the prepared rows of one, and a PDF.
 
     lab.delete()
     assert lab.call("GET", lab.project, 404) == {

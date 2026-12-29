@@ -88,6 +88,9 @@ class ExplanationService:
             return self._view(report)
 
         context = self._contexts.build(report, waiting)
+        while context.is_too_long and len(waiting) > 1:
+            waiting = waiting[: len(waiting) // 2]
+            context = self._contexts.build(report, waiting)
         # Saved before asking, so that nobody pays twice for the same issues. This also
         # ends the transaction, so none is open while Claude answers.
         records, consent = self._claim(run_id, waiting, user_id)

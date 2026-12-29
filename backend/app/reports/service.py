@@ -182,7 +182,9 @@ class ReportService:
             requested_at=now,
         )
         self._session.add(report)
-        self._jobs.add(self._session, WRITE_REPORT, {"report_id": str(report.id)})
+        self._jobs.add(
+            self._session, WRITE_REPORT, {"report_id": str(report.id)}, user_id=user_id
+        )
         self._usage.add_report(user_id)
         return report
 

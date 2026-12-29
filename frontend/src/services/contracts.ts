@@ -168,11 +168,13 @@ export interface DocumentService {
   /** Must refuse documents that validation runs refer to. */
   remove(projectId: string, documentId: string): Promise<void>;
   downloadOriginal(projectId: string, documentId: string): Promise<FileDownload>;
+  /** A document can have up to 200 confirmed requirements. Must refuse any more. */
   addRequirement(
     projectId: string,
     documentId: string,
     input: RequirementInput,
   ): Promise<DocumentDetails>;
+  /** The same limit applies to confirming. */
   decideRequirement(
     projectId: string,
     documentId: string,
@@ -209,7 +211,7 @@ export interface DatasetService {
   register(input: DatasetUpload, onProgress: ProgressListener): Promise<DatasetVersionRef>;
   downloadOriginal(projectId: string, datasetId: string, version: number): Promise<FileDownload>;
   getOverview(selection: DatasetSelection): Promise<DatasetOverview>;
-  /** Rows of the working copy, in file order. */
+  /** Rows of the working copy, in file order. Texts of more than 500 characters are cut. */
   listRows(
     projectId: string,
     datasetId: string,
@@ -240,7 +242,7 @@ export interface ValidationService {
   /** Newest first, including runs still in progress. */
   listRuns(projectId: string): Promise<ValidationRunSummary[]>;
   getResults(projectId: string, runId: string): Promise<RunResults>;
-  /** The working copy rows a finding refers to, unchanged. */
+  /** The first 200 working copy rows a finding refers to. `Finding.rows` has every number. */
   getAffectedRows(projectId: string, findingId: string): Promise<AffectedRows>;
   /** Records the researcher's status. The finding itself must stay as Python wrote it. */
   setReviewStatus(

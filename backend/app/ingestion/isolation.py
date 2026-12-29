@@ -35,7 +35,12 @@ _ENVIRONMENT = (
     "LD_LIBRARY_PATH",
 )
 REQUEST_VARIABLE = "TRUSAMPLE_READ_REQUEST"
-_LIMITS = ("max_document_pages", "max_document_characters", "max_dataset_cells")
+_LIMITS = (
+    "max_document_pages",
+    "max_document_characters",
+    "max_dataset_cells",
+    "max_prepared_dataset_bytes",
+)
 
 
 class FileReadError(Exception):
@@ -48,11 +53,14 @@ def read_apart(
     settings: Settings,
     *,
     seconds: float | None = None,
+    rows: BinaryIO | None = None,
     **options,
 ) -> dict:
     """Do one of the ``TASKS`` in ``reader.py`` with a newly opened original.
 
     ``seconds`` is what is left of the time for this file, if it is read more than once.
+    ``rows`` is a new real file, for the copy that the task "table" makes of the rows. Only
+    use it if there was no error, and check it: it was written by the other process.
     Raises ParseError or InvalidError, which are safe to show, or FileReadError.
     """
     if seconds is None:
@@ -63,9 +71,10 @@ def read_apart(
         "limits": {name: getattr(settings, name) for name in _LIMITS},
         "seconds": max(seconds, 0),
         "memory_bytes": settings.max_file_processing_memory_bytes,
+        "has_rows": rows is not None,
     }
     try:
-        answer = _run(stream, request)
+        answer = _run(stream, request, rows)
     except subprocess.TimeoutExpired:
         logger.warning("File reading stopped: too slow")
         raise ParseError(
@@ -92,7 +101,7 @@ def read_apart(
     raise FileReadError
 
 
-def _run(stream: BinaryIO, request: dict) -> dict:
+def _run(stream: BinaryIO, request: dict, rows: BinaryIO | None) -> dict:
     """Start the process, and wait for its answer or for the end of its time."""
     environment = {k: v for k in _ENVIRONMENT if (v := os.environ.get(k))}
     # Not an argument, because every user of a computer can see those.
@@ -102,7 +111,9 @@ def _run(stream: BinaryIO, request: dict) -> dict:
         [sys.executable, "-I", "-c", _START, str(_BACKEND)],
         stdin=stream,  # the open file itself: the process never learns its path
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,  # it may quote the file
+        # Messages may quote the file, so they go nowhere: the process uses this for the
+        # rows, because it is the only other file that Windows hands over so simply.
+        stderr=rows or subprocess.DEVNULL,
         env=environment,
         timeout=request["seconds"],
         # Ctrl+C must stop the server only. Its unfinished jobs are then done later.

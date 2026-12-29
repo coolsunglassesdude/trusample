@@ -92,8 +92,9 @@ process for each reading (`ingestion/reader.py`), and stops it after
 - A dataset is read twice, but has one time limit. A file that was too slow fails with an
   explanation, and is not tried again by itself.
 - `TRUSAMPLE_MAX_FILE_PROCESSING_MEMORY_BYTES` has no effect on Windows.
-- Only new files are read this way. Pages of rows and validation runs read a dataset in the
-  server itself, after it was read here once.
+- The rows of a dataset are copied on the way, see "Prepared rows". After that, `/api/v1`
+  never reads the original again, except to download it. The first endpoints still do, in
+  the server itself, which is one reason why they are refused in production.
 - 1,000 full PDF pages took about 5 seconds. An Excel file with a million cells took about
   25, and one of 58 MB about 80 while four other files were being read.
 - Tests read files without a process, except those marked `real_process`.
@@ -232,6 +233,8 @@ consolidated report; `GET .../explanations` returns every issue with its explana
 - Claude receives the names of the project and the experiment, the issues with their first
   20 rows and values, the verified requirements the run used, and matching research notes
   and passages. It never receives the dataset, file names or user IDs.
+- Requests have the same maximum length as for `/api/v1`, see "Explanations of findings". If
+  the issues alone are too long, fewer are explained at a time.
 - Severity, evidence and rows always come from the validation results. Claude is not
   asked for them, so it can't change them.
 - `app/explanation/checks.py` refuses an explanation with an unknown source, a number or
@@ -325,6 +328,9 @@ An upload is a form with `file`, `category` and, unless it is about the whole pr
 - `statements.py` works out what a sentence asks for and saves it as `interpretation`. A
   sentence that could mean several things gets none. Report that it was not checked: it
   must never count as met.
+- A document can have up to 200 confirmed requirements (`MAX_CONFIRMED_REQUIREMENTS`). This
+  is checked when one is added or confirmed, and before verifying. Suggestions are not
+  limited, so none is dropped silently. Documents that were verified before stay usable.
 - Reading a document again only replaces suggestions that nobody has decided on.
 - A verified version never changes. To correct it, upload a new version.
 - Deleting a document also deletes its original, unless other records use the file. Column
@@ -349,7 +355,31 @@ An upload is a form with `file`, and for a new dataset also `name`, `experimentI
 - A file that can't be read stays stored as a failed version, with the reason.
 - `profile.py` counts what the overview shows. "NA", "N/A", "NaN" and "null" count as
   missing there, but are always shown as written.
-- Rows are read from the original each time, so later pages of large files take longer.
+- Rows come from the prepared copy, so the last page of a large file is as fast as the first.
+
+### Prepared rows
+
+The process that reads a new dataset also copies its rows to
+`{project}/rows/{version}/….rows` in the storage directory (`app/dataset/rows.py`): small
+compressed blocks of JSON with an index, in which numbers, dates and formulas without a
+result keep their type. Pages, previews, affected rows and validation runs read only that.
+
+- The process writes to a file ending in `.part`. The server checks it, and renames it only
+  if it is complete. The record is saved after that, under a lock, so that two attempts
+  can't both count. Whatever fails deletes its file.
+- What a stopped server leaves behind is deleted when its job is repeated. If a file is in
+  use then, the daily cleanup tries again.
+- A copy counts as storage of whoever uploaded the dataset. If it doesn't fit any more, the
+  dataset fails and says so.
+- `Dataset.rows_key` is empty until there is a copy. If the file is missing or damaged, the
+  next request empties it and adds a job that makes a new one from the original. Until
+  then, the dataset says that it is being prepared. A lack of storage never prevents this.
+  If it fails, the dataset says why, and the daily cleanup tries again.
+- `TRUSAMPLE_MAX_PREPARED_DATASET_BYTES` limits the size in memory, because a small Excel
+  file can hold one long text a million times.
+- Tables show 500 characters of a text, and the first 200 affected rows of a finding. The
+  checks use whole texts, and a finding lists the numbers of all its rows.
+- One person can request 3 tables of rows at the same time from each server.
 - These endpoints don't start a validation run. The frontend does that itself.
 
 ### Column mappings and Research Sets
@@ -401,17 +431,32 @@ background job, one check after another. Nothing is sent to Claude.
 uses the same key, client and reliability checks as the first endpoints.
 
 - Only `POST …/explanations` asks Claude, and each request costs money. It answers at once;
-  a background job does the work, five findings per request to Claude.
+  background jobs do the work. Each one sends one group of up to five findings, saves the
+  result, and adds the job for the next group in the same transaction. So others get a turn
+  between the groups.
 - The person who asks must have agreed to it, see "Consent to AI explanations".
 - Claude receives the names of the project and the experiment, the findings with their
   evidence and first 20 row numbers, the confirmed requirements, and the Research Set
   passages about the same column. The evidence can hold single values. Claude never receives
   the dataset, file names or user IDs, but names written in values or texts are sent too.
+- The instructions and the content together have at most 60,000 characters
+  (`app/explanation/request_size.py`). The findings go first and are never shortened. Then,
+  as long as there is space: the requirements they cite, the related passages (the best one
+  of each finding first), and the other requirements. What doesn't fit is left out whole,
+  each explanation says how much that was, and answers are only compared with what was sent.
+- `ClaudeClient.ask` checks the length again right before sending, for every caller. If a
+  request is too long, nothing is sent, its findings fail and are returned to the usage
+  limit, and the next group goes on.
 - Every success is a new version, with a copy of the passages it could use. A failure
   leaves earlier versions, findings and runs as they are, and can be tried again.
 - A finding can only be requested once at a time, so nobody pays twice.
-- If Claude can't be reached or refuses the key, the rest of the request fails too, without
-  asking again. An unreliable answer only fails its own finding.
+- Right before a group is sent, its findings are marked by replacing their `batch_id`. If
+  the server stops then, nobody knows whether Claude got them. So they fail, count as usage
+  and are not sent again, and the next group goes on. The researcher can ask again.
+- The SDK does not repeat a request that failed, because that would send the same findings
+  twice.
+- If Claude can't be reached, takes too long or refuses the key, the rest of the request
+  fails too, without asking again. An unreliable answer only fails its own finding.
 - Feedback belongs to one version, and changes nothing else.
 - Increase `RUN_PROMPT_VERSION` when the instructions change.
 
@@ -425,8 +470,9 @@ the website shows.
   is signed in. `PUT` names the version of the text that was shown, and is refused if it is
   not the current one.
 - It is checked when explanations are requested, in the same transaction, and again before
-  each group of findings is sent. A group that is on its way can't be called back. Findings
-  that were not sent fail with a reason and don't count as usage.
+  each group of findings is sent, in the transaction that marks them. A group that is on its
+  way can't be called back. Findings that were not sent fail with a reason and don't count
+  as usage. This also ends requests from before if the person then agrees again.
 - `ClaudeClient.ask` only accepts a `Consent`, which only that module creates.
 - `ai_consents` keeps when each consent was given and ended. It is deleted with the account.
 - Consent is personal. In a shared project, each member decides for their own requests.
@@ -490,13 +536,13 @@ the website shows.
 settings; see `.env.example`.
 
 - Storage and projects are counted as they are now, so deleting something makes room. A
-  file belongs to whoever uploaded it, a report to whoever requested it, and a project to
-  each of its members.
+  file belongs to whoever uploaded it, also the prepared rows of a dataset, a report to
+  whoever requested it, and a project to each of its members.
 - Uploads, runs, reports and explained findings are counted in `usage_events`. It refers to
   no project, so deleting one doesn't start the count again. Rows are deleted after a day.
 - "Per hour" and "per day" mean the last 60 minutes and the last 24 hours.
 - Reading a document again counts as an upload. Findings that Claude was never asked about,
-  or refused because of an outage, are given back.
+  or refused because of an outage, are given back, also if the job fails.
 - If a request for explanations doesn't fit in what is left, as many findings as fit are
   explained, those without an explanation first. The answer's `leftOut` counts the others.
 - Call the `add_` methods last in the transaction that saves the record. They lock the row
@@ -560,10 +606,13 @@ second one.
 done by threads inside the application.
 
 - Each kind belongs to a lane with workers of its own: `email`, `files`
-  (`TRUSAMPLE_FILE_WORKERS`) or `general` (`TRUSAMPLE_JOB_WORKERS`). So slow files can't
-  delay a password reset.
-- Of all jobs added with the same `user_id`, one runs at a time, and users take turns. New
-  files are added this way.
+  (`TRUSAMPLE_FILE_WORKERS`), `explanations` (`TRUSAMPLE_EXPLANATION_WORKERS`) or `general`
+  (`TRUSAMPLE_JOB_WORKERS`). So slow files can't delay a password reset, and waiting for
+  Claude delays neither a validation nor a deletion.
+- In each lane, of all jobs added with the same `user_id`, one runs at a time, and users
+  take turns. Files, validation runs, reports and explanations are added this way.
+- With several servers and PostgreSQL, two of them may rarely start jobs of the same person
+  at the same moment. So a job must not rely on being the only one.
 - Register each kind in `create_app()`. Add a job in the same transaction as the record it
   is about, and call `record_activity()` in the transaction of the change it describes.
 - If the server stops during a job, the job is started again about a minute later. Doing it

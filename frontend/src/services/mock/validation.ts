@@ -182,7 +182,7 @@ export const createValidation = (store: MockStore): ValidationService => ({
     const { table } = copy;
     return {
       columns: table.columns,
-      rows: rows.map((number) => ({ number, values: table.rows[number - 1] })),
+      rows: rows.slice(0, 200).map((number) => ({ number, values: table.rows[number - 1] })),
     };
   },
 

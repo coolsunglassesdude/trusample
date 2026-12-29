@@ -2,9 +2,14 @@
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUserId, DatasetRunDep, OwnProject
+from app.api.dependencies import (
+    CurrentUserId,
+    DatasetRunDep,
+    OwnProject,
+    limit_reads,
+)
 from app.api.v1.params import MethodologyId, Version
 from app.api.v1.validation_schemas import (
     AffectedRow,
@@ -67,11 +72,11 @@ def get_validation_results(
     return RunResults.from_view(runs.results(project_id, run_id))
 
 
-@router.get("/findings/{finding_id}/rows")
+@router.get("/findings/{finding_id}/rows", dependencies=[Depends(limit_reads)])
 def get_affected_rows(
     project_id: OwnProject, finding_id: str, runs: DatasetRunDep
 ) -> AffectedRows:
-    """The rows as they are in the uploaded file, with their numbers in it."""
+    """The first ones as they are in the uploaded file, with their numbers in it."""
     columns, rows = runs.affected_rows(project_id, finding_id)
     return AffectedRows(
         columns=columns,

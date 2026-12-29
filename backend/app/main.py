@@ -46,6 +46,7 @@ from app.jobs.worker import JobWorker
 from app.project_brain.deletion import register_project_jobs
 from app.project_brain.errors import BrainError
 from app.reports.service import register_report_jobs
+from app.usage import SimultaneousReads
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.storage = LocalOriginalStorage(settings.storage_dir)
     app.state.claude = ClaudeClient(settings)
+    app.state.reads = SimultaneousReads(settings.max_simultaneous_reads_per_user)
     app.state.jobs = JobQueue()
     register_project_jobs(app.state.jobs, app.state.storage)
     register_document_jobs(app.state.jobs, app.state.storage, settings)
@@ -134,6 +136,7 @@ async def _run_background_jobs(app: FastAPI) -> AsyncIterator[None]:
         for lane, threads in (
             ("email", _EMAIL_WORKERS),
             ("files", settings.file_workers),
+            ("explanations", settings.explanation_workers),
             ("general", settings.job_workers),
         )
     ]

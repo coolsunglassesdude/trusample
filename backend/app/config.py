@@ -59,9 +59,14 @@ class Settings(BaseSettings):
     # enormously.
     max_xlsx_uncompressed_bytes: int = Field(default=300 * MB, gt=0)
 
-    # A dataset is read again for every page of rows, and under /api/projects it is also
-    # inspected during the request. This limits how long both take.
+    # Limits how long reading and checking a dataset take.
     max_dataset_cells: int = Field(default=1_000_000, gt=0)
+    # The rows of a dataset are copied once, in a form that can be read page by page. This
+    # is the size of such a copy in memory: a small Excel file can hold one long text a
+    # million times. On the disk it is compressed.
+    max_prepared_dataset_bytes: int = Field(default=200 * MB, gt=0)
+    # How many tables of rows one person may request at the same time, from each server.
+    max_simultaneous_reads_per_user: int = Field(default=3, ge=1)
 
     # Larger documents are refused as a whole, never cut short.
     max_document_pages: int = Field(default=1000, gt=0)
@@ -99,6 +104,8 @@ class Settings(BaseSettings):
     job_workers: int = Field(default=2, ge=1, le=16)
     # New files that may be read at the same time, each by a process. One per person.
     file_workers: int = Field(default=2, ge=1, le=16)
+    # Requests to Claude at the same time. One per person.
+    explanation_workers: int = Field(default=2, ge=1, le=16)
 
     @field_validator("frontend_url", "api_url")
     @classmethod

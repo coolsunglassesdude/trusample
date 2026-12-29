@@ -13,6 +13,9 @@ import type { MockStore } from "./store";
 
 /** SIMULATED BACKEND. Project Brain documents and methodology review. */
 
+/** As in `backend/app/documents/service.py`. */
+const MAX_CONFIRMED_REQUIREMENTS = 200;
+
 function replaceDocument(db: MockDatabase, next: DocumentRecord): MockDatabase {
   return { ...db, documents: db.documents.map((item) => (item.id === next.id ? next : item)) };
 }
@@ -28,6 +31,19 @@ function requireOpenReview(
     throw new ServiceError("invalid", "This document is not open for review.");
   }
   return document;
+}
+
+/** For one more confirmed requirement. */
+function requireRoom(db: MockDatabase, documentId: string): void {
+  const confirmed = db.requirements.filter(
+    (item) => item.documentId === documentId && item.decision === "confirmed",
+  );
+  if (confirmed.length >= MAX_CONFIRMED_REQUIREMENTS) {
+    throw new ServiceError(
+      "invalid",
+      `A document can have up to ${MAX_CONFIRMED_REQUIREMENTS} confirmed requirements. Reject one first.`,
+    );
+  }
 }
 
 export const createDocuments = (store: MockStore): DocumentService => ({
@@ -127,6 +143,7 @@ export const createDocuments = (store: MockStore): DocumentService => ({
       requireOpenReview(db, projectId, documentId);
       const statement = input.statement.trim();
       if (!statement) throw new ServiceError("invalid", "Describe the requirement.");
+      requireRoom(db, documentId);
       const requirement: RequirementRecord = {
         id: createId("req"),
         documentId,
@@ -144,6 +161,12 @@ export const createDocuments = (store: MockStore): DocumentService => ({
     store.simulateRequest(() => {
       const db = store.readDatabase();
       requireOpenReview(db, projectId, documentId);
+      const current = db.requirements.find(
+        (item) => item.id === requirementId && item.documentId === documentId,
+      );
+      if (decision === "confirmed" && current?.decision !== "confirmed") {
+        requireRoom(db, documentId);
+      }
       const next = store.writeDatabase({
         ...db,
         requirements: db.requirements.map((item) =>

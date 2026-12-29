@@ -241,11 +241,52 @@ def test_the_app_has_workers_for_every_kind_of_job(jobs):
         "process_document",
         "process_dataset_version",
     }
+    assert {n for n, lane in lanes.items() if lane == "explanations"} == {
+        "explain_findings"
+    }
     with TestClient(jobs.env.app):
         names = [t.name for t in threading.enumerate() if t.name.startswith("job-")]
     assert sorted(names) == [
-        f"job-{lane}-{n}" for lane in ("email", "files", "general") for n in (1, 2)
+        f"job-{lane}-{n}"
+        for lane in ("email", "explanations", "files", "general")
+        for n in (1, 2)
     ]
+
+
+def add_to_lanes(jobs, *lanes):
+    """One job of Ana for each, which does nothing."""
+    for lane in lanes:
+        jobs.queue.register(lane, JobKind(lambda *_: None, lambda *_: None, lane))
+    with jobs.sessions() as session:
+        for lane in lanes:
+            jobs.queue.add(session, lane, {}, user_id="ana")
+        session.commit()
+
+
+def test_a_long_job_does_not_block_other_lanes_for_the_same_user(jobs):
+    jobs.add("ana")
+    jobs.add("ana")
+    lanes = ("email", "files", "explanations")
+    add_to_lanes(jobs, *lanes)
+    seen = []
+
+    def work():
+        if jobs.runs == 1:
+            seen.extend(jobs.worker(lane=lane).run_next() for lane in lanes)
+            seen.append(jobs.worker(lane="general").run_next())
+
+    jobs.work = work
+    jobs.worker(lane="general").run_next()
+    assert seen == [True, True, True, False]
+
+
+def test_turns_are_counted_in_each_lane(jobs):
+    add_to_lanes(jobs, "files")
+    jobs.worker(lane="files").run_next()
+    anas, bens = jobs.add("ana"), jobs.add("ben")  # Ana had no turn in this lane yet
+    jobs.worker(lane="general").run_next()
+    assert jobs.get(anas).status is JobStatus.COMPLETED
+    assert jobs.get(bens).status is JobStatus.QUEUED
 
 
 def test_one_job_at_a_time_for_each_user(jobs):

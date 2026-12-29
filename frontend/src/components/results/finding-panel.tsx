@@ -116,6 +116,9 @@ function AffectedRows({ projectId, finding }: { projectId: string; finding: Find
             />
           )}
           <p className="text-[13px] text-muted">
+            {affected.data && affected.data.rows.length < rows.length
+              ? `The first ${affected.data.rows.length.toLocaleString("en")} of `
+              : ""}
             {pluralize(rows.length, "row")} from the working copy, shown as recorded.
           </p>
         </div>

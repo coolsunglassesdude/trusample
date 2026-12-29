@@ -468,6 +468,7 @@ class DatasetVersion(Base):
     status: Mapped[DatasetStatus] = mapped_column(
         _string_enum(DatasetStatus), default=DatasetStatus.PROCESSING
     )
+    # Also set if a dataset was read, but its rows could not be prepared again.
     failure_reason: Mapped[str | None] = mapped_column(Text)
     # The table that was found. Mappings and validation runs refer to that record.
     table_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -559,6 +560,7 @@ class Dataset(Base):
     """
 
     __tablename__ = "datasets"
+    __table_args__ = (Index("uq_datasets_rows_key", "rows_key", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -574,6 +576,9 @@ class Dataset(Base):
     )
     # Structure and counts only; never the data itself.
     inspection: Mapped[dict] = mapped_column(JSON)
+    # The prepared copy of the rows, see ``app/dataset/rows.py``. None until it is made.
+    rows_key: Mapped[str | None] = mapped_column(String(255))
+    rows_bytes: Mapped[int | None] = mapped_column(BigInteger)
     created_by: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
@@ -840,7 +845,8 @@ class ExplanationRequest(Base):
     finding_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("run_findings.id"), primary_key=True
     )
-    # The findings requested together, which one job explains.
+    # The findings requested together. It is replaced right before a finding is sent to
+    # Claude, so that it is never sent again. See ``app/explanation/findings.py``.
     batch_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
     status: Mapped[ExplanationStatus] = mapped_column(_string_enum(ExplanationStatus))
     failure_reason: Mapped[str | None] = mapped_column(Text)
@@ -1135,7 +1141,7 @@ class Job(Base):
     kind: Mapped[str] = mapped_column(String(64))
     # Which records to work on. IDs only, never research content.
     payload: Mapped[dict] = mapped_column(JSON)
-    # Whose turn it takes. Of all jobs with the same user, one runs at a time.
+    # Whose turn it takes. In each lane, one job of the same user runs at a time.
     user_id: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[JobStatus] = mapped_column(
         _string_enum(JobStatus), default=JobStatus.QUEUED
