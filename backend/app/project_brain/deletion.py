@@ -6,8 +6,10 @@ import uuid
 from collections.abc import Callable
 
 from sqlalchemy import ColumnElement, Table, delete, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.database.busy import is_deadlock
 from app.database.models import Base, Project
 from app.database.numbers import retire_numbers
 from app.ingestion.storage import OriginalStorage
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 DELETE_PROJECT_FILES = "delete_project_files"
 _ATTEMPTS = 3
+_DEADLOCK_ATTEMPTS = 6  # with several uploads at once, three were not always enough
 # Windows can't delete a file that is being read, such as by a job or a download.
 _FILE_WAITS = (0.5, 1, 2, 4, 8)
 
@@ -35,7 +38,8 @@ class ProjectDeletionService:
         The caller must already have checked access to the project. Jobs that still work
         on it find nothing to save their result to.
         """
-        for attempt in range(1, _ATTEMPTS + 1):
+        conflicts = deadlocks = 0
+        while True:
             try:
                 with transaction(
                     self._session,
@@ -45,7 +49,12 @@ class ProjectDeletionService:
                     self.delete_records(project_id)
                 break
             except ConflictError:
-                if attempt == _ATTEMPTS:
+                conflicts += 1
+                if conflicts == _ATTEMPTS:
+                    raise
+            except OperationalError as error:  # such as a simultaneous upload
+                deadlocks += 1
+                if deadlocks == _DEADLOCK_ATTEMPTS or not is_deadlock(error):
                     raise
         logger.info("Project deleted id=%s", project_id)
 

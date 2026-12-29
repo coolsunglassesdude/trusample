@@ -50,7 +50,8 @@ def get_session(request: Request) -> Iterator[Session]:
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-SessionDep = Annotated[Session, Depends(get_session)]
+# It ends before the answer is sent, so a slow download doesn't keep a connection.
+SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 
 
 def get_current_user_id(

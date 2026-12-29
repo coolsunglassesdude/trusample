@@ -4,9 +4,10 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 
 from sqlalchemy import delete, func, insert, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, aliased
 
+from app.database.busy import is_deadlock
 from app.database.models import (
     DocumentPassage,
     Project,
@@ -112,7 +113,8 @@ class FileRepository:
         called again, for the next attempt.
 
         The unique constraint settles races between simultaneous uploads of the
-        same file; the loser simply retries with the next number.
+        same file; the loser simply retries with the next number. It also retries if
+        the database undid it, because the project was being deleted meanwhile.
         """
         for attempt in range(1, _VERSION_ATTEMPTS + 1):
             latest = self._session.scalar(
@@ -129,9 +131,10 @@ class FileRepository:
                     also(record)
                 self._session.commit()
                 return record
-            except IntegrityError:
+            except (IntegrityError, OperationalError) as error:
                 self._session.rollback()
-                if attempt == _VERSION_ATTEMPTS:
+                can_retry = isinstance(error, IntegrityError) or is_deadlock(error)
+                if attempt == _VERSION_ATTEMPTS or not can_retry:
                     raise
             except Exception:  # raised by ``also``
                 self._session.rollback()

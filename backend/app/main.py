@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import sessionmaker
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -28,6 +30,7 @@ from app.api import (
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.errors import (
     handle_brain_error,
+    handle_busy_database,
     handle_http_error,
     handle_validation_error,
 )
@@ -35,7 +38,7 @@ from app.api.v1.errors import UnexpectedErrorMiddleware
 from app.checks.service import register_run_jobs
 from app.cleanup import CHECK_SECONDS, register_cleanup_jobs, schedule_cleanup
 from app.config import Settings
-from app.database.connection import create_db_engine
+from app.database.connection import open_database
 from app.dataset.versions import register_dataset_jobs
 from app.documents.service import register_document_jobs
 from app.explanation.client import ClaudeClient
@@ -81,7 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if settings.api_docs_enabled else None,
     )
     app.state.settings = settings
-    app.state.engine = create_db_engine(settings.database_url)
+    app.state.engine = open_database(settings)
     app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.storage = LocalOriginalStorage(settings.storage_dir)
     app.state.claude = ClaudeClient(settings)
@@ -113,6 +116,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(BrainError, handle_brain_error)
+    for busy in (OperationalError, PoolTimeoutError):
+        app.add_exception_handler(busy, handle_busy_database)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     if settings.legacy_api_enabled:
         app.include_router(routes_projects.router)

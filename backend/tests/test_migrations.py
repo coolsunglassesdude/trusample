@@ -2,6 +2,7 @@ import json
 import uuid
 from pathlib import Path
 
+import databases
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -19,8 +20,14 @@ from app.jobs.worker import JobWorker
 from app.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _development(monkeypatch):
+    """Alembic refuses SQLite in production, as the server does."""
+    monkeypatch.setenv("TRUSAMPLE_ENVIRONMENT", "development")
+
+
 def test_migrations_match_models_and_reverse(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'migrated.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
 
@@ -49,7 +56,7 @@ def _add_old_project(session):
 
 
 def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'existing.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0001")
@@ -82,45 +89,40 @@ def test_upgrade_keeps_existing_files(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "content, file_id, file_version",
-    [(None, None, None), ("text", "f", 1), (None, "f", None), ("text", None, 1)],
+    [(None, None, None), ("text", "f" * 32, 1), (None, "f" * 32, None), ("text", None, 1)],
 )
 def test_migrated_database_enforces_text_or_file(
     tmp_path, monkeypatch, content, file_id, file_version
 ):
-    url = f"sqlite:///{(tmp_path / 'rules.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     command.upgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "head")
     engine = create_db_engine(url)
     with engine.connect() as connection:
-        connection.execute(text("PRAGMA foreign_keys=OFF"))
         insert = text(
             "INSERT INTO research_items (id, project_id, kind, title, content, file_id,"
             " file_version, created_by, created_at, updated_at) VALUES"
-            " ('i', 'p', 'note', 't', :content, :file_id, :file_version, 'a', 'd', 'd')"
+            " (:id, :id, 'note', 't', :content, :file_id, :file_version, 'a', :now, :now)"
         )
-        with pytest.raises(IntegrityError, match="CHECK"):
-            connection.execute(
-                insert,
-                {"content": content, "file_id": file_id, "file_version": file_version},
-            )
+        values = {"content": content, "file_id": file_id, "file_version": file_version}
+        # Whether the project and the file exist is only looked at afterwards.
+        with pytest.raises(IntegrityError, match="(?i)check constraint"):
+            connection.execute(insert, values | {"id": "1" * 32, "now": "2026-01-01"})
     engine.dispose()
 
 
 def _contents(engine):
     """Every table's definition and rows, apart from Alembic's own."""
     with engine.connect() as connection:
-        tables = connection.execute(
-            text("SELECT name, sql FROM sqlite_master WHERE name != 'alembic_version'")
-        ).all()
-        return set(tables), {
-            name: connection.execute(text(f'SELECT * FROM "{name}"')).all()
+        return databases.definitions(engine), {
+            name: connection.execute(text(f'SELECT * FROM "{name}" ORDER BY 1')).all()
             for name in inspect(engine).get_table_names()
             if name != "alembic_version"
         }
 
 
 def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'rollback.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0009")
@@ -142,7 +144,7 @@ def test_jobs_and_activity_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_project_details_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'details.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0010")
@@ -191,7 +193,7 @@ def test_project_details_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_documents_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'documents.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0011")
@@ -212,10 +214,9 @@ def test_documents_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'datasets.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     monkeypatch.setenv("TRUSAMPLE_STORAGE_DIR", str(tmp_path / "originals"))
-    monkeypatch.setenv("TRUSAMPLE_ENVIRONMENT", "development")
     monkeypatch.setenv("TRUSAMPLE_AUTH_MODE", "dev_header")
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0012")
@@ -233,7 +234,7 @@ def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
                     "INSERT INTO project_files (id, project_id, original_filename,"
                     " source_type, lineage_key, version, file_type, size_bytes, sha256,"
                     " storage_key, processing_status, uploaded_by, uploaded_at) VALUES"
-                    " (:id, :project, :name, 'local_upload', :id, 1, 'csv', 20, 'x',"
+                    " (:id, :project, :name, 'local_upload', :key, 1, 'csv', 20, 'x',"
                     " :key, 'completed', 'alice', :now)"
                 ),
                 common
@@ -305,7 +306,7 @@ def test_datasets_become_versions_and_can_be_rolled_back(tmp_path, monkeypatch):
 
 
 def test_mappings_and_research_sets_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'mappings.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0013")
@@ -362,7 +363,7 @@ def test_mappings_and_research_sets_can_be_added_and_rolled_back(tmp_path, monke
 
 
 def test_runs_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'runs.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0014")
@@ -415,7 +416,7 @@ def test_runs_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_finding_explanations_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'explanations.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0015")
@@ -435,8 +436,9 @@ def test_finding_explanations_can_be_added_and_rolled_back(tmp_path, monkeypatch
         connection.execute(
             text(
                 "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
-                " VALUES ('1', 'explain_findings', '{}', 'queued', 0, '2026-01-01')"
-            )
+                " VALUES (:id, 'explain_findings', '{}', 'queued', 0, '2026-01-01')"
+            ),
+            {"id": "1" * 32},
         )
     command.downgrade(config, "0015")
     assert _contents(engine) == (tables, rows)
@@ -444,7 +446,7 @@ def test_finding_explanations_can_be_added_and_rolled_back(tmp_path, monkeypatch
 
 
 def test_reports_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'reports.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0016")
@@ -463,8 +465,9 @@ def test_reports_can_be_added_and_rolled_back(tmp_path, monkeypatch):
         connection.execute(
             text(
                 "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
-                " VALUES ('1', 'write_report', '{}', 'queued', 0, '2026-01-01')"
-            )
+                " VALUES (:id, 'write_report', '{}', 'queued', 0, '2026-01-01')"
+            ),
+            {"id": "1" * 32},
         )
     command.downgrade(config, "0016")
     assert _contents(engine) == (tables, rows)
@@ -472,7 +475,7 @@ def test_reports_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_accounts_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'accounts.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0017")
@@ -492,8 +495,9 @@ def test_accounts_can_be_added_and_rolled_back(tmp_path, monkeypatch):
         connection.execute(
             text(
                 "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
-                " VALUES ('1', 'send_account_email', '{}', 'queued', 0, '2026-01-01')"
-            )
+                " VALUES (:id, 'send_account_email', '{}', 'queued', 0, '2026-01-01')"
+            ),
+            {"id": "1" * 32},
         )
     command.downgrade(config, "0017")
     assert _contents(engine) == (tables, rows)
@@ -501,7 +505,7 @@ def test_accounts_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_retired_numbers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'numbers.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0019")
@@ -521,7 +525,7 @@ def test_retired_numbers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_job_users_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'users.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0020")
@@ -530,8 +534,9 @@ def test_job_users_can_be_added_and_rolled_back(tmp_path, monkeypatch):
         connection.execute(
             text(
                 "INSERT INTO jobs (id, kind, payload, status, attempts, created_at)"
-                " VALUES ('1', 'process_document', '{}', 'queued', 0, '2026-01-01')"
-            )
+                " VALUES (:id, 'process_document', '{}', 'queued', 0, '2026-01-01')"
+            ),
+            {"id": "1" * 32},
         )
     _, rows = _contents(engine)
 
@@ -545,7 +550,7 @@ def test_job_users_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_usage_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'usage.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0021")
@@ -566,7 +571,7 @@ def test_usage_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 def test_the_finding_index_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     """In both directions also after stopping between the change and its record."""
-    url = f"sqlite:///{(tmp_path / 'index.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0022")
@@ -601,7 +606,7 @@ def test_the_finding_index_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_consent_and_terms_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'consent.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0023")
@@ -609,11 +614,11 @@ def test_consent_and_terms_can_be_added_and_rolled_back(tmp_path, monkeypatch):
     with engine.begin() as connection:
         for statement in (
             "INSERT INTO accounts (id, email, name, password_hash, created_at)"
-            " VALUES ('1', 'a@example.org', 'A', 'x', '2026-01-01')",
+            " VALUES (:id, 'a@example.org', 'A', 'x', '2026-01-01')",
             "INSERT INTO account_emails (id, kind, email, created_at)"
-            " VALUES ('2', 'reset', 'a@example.org', '2026-01-01')",
+            " VALUES (:id, 'reset', 'a@example.org', '2026-01-01')",
         ):
-            connection.execute(text(statement))
+            connection.execute(text(statement), {"id": "1" * 32})
     with Session(engine) as session:
         _add_old_project(session)
         session.commit()
@@ -627,19 +632,22 @@ def test_consent_and_terms_can_be_added_and_rolled_back(tmp_path, monkeypatch):
         "accounts": [(*rows["accounts"][0], None, None)],
         "account_emails": [(*rows["account_emails"][0], None, None)],
     }
-    add = "INSERT INTO ai_consents (id, user_id, version, given_at) VALUES (:id, :u, 1, 'x')"
+    add = (
+        "INSERT INTO ai_consents (id, user_id, version, given_at)"
+        " VALUES (:id, :u, 1, '2026-01-01')"
+    )
     with engine.begin() as connection:
-        connection.execute(text(add), {"id": "1", "u": "a"})
-        connection.execute(text(add), {"id": "2", "u": "b"})
+        connection.execute(text(add), {"id": "1" * 32, "u": "a"})
+        connection.execute(text(add), {"id": "2" * 32, "u": "b"})
     with pytest.raises(IntegrityError), engine.begin() as connection:
-        connection.execute(text(add), {"id": "3", "u": "a"})
+        connection.execute(text(add), {"id": "3" * 32, "u": "a"})
     command.downgrade(config, "0023")
     assert _contents(engine) == (tables, rows)
     engine.dispose()
 
 
 def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'devices.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0018")
@@ -648,8 +656,9 @@ def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
         connection.execute(
             text(
                 "INSERT INTO accounts (id, email, name, password_hash, created_at)"
-                " VALUES ('1', 'a@example.org', 'A', 'x', '2026-01-01')"
-            )
+                " VALUES (:id, 'a@example.org', 'A', 'x', '2026-01-01')"
+            ),
+            {"id": "1" * 32},
         )
     tables, rows = _contents(engine)
 
@@ -663,7 +672,7 @@ def test_known_browsers_can_be_added_and_rolled_back(tmp_path, monkeypatch):
 
 
 def test_prepared_rows_can_be_added_and_rolled_back(tmp_path, monkeypatch):
-    url = f"sqlite:///{(tmp_path / 'rows.db').as_posix()}"
+    url = databases.new_url(tmp_path)
     monkeypatch.setenv("TRUSAMPLE_DATABASE_URL", url)
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     command.upgrade(config, "0024")
@@ -692,8 +701,9 @@ def test_prepared_rows_can_be_added_and_rolled_back(tmp_path, monkeypatch):
                 "INSERT INTO project_files (id, project_id, original_filename,"
                 " source_type, lineage_key, version, file_type, size_bytes, sha256,"
                 " storage_key, processing_status, uploaded_by, uploaded_at) VALUES"
-                " (:id, :p, 'a.csv', 'local_upload', 'a', :n, 'csv', 20, 'x', :id,"
+                " (:id, :p, 'a.csv', 'local_upload', 'a', :n, 'csv', 20, 'x', :key,"
                 " 'completed', 'bob', :now)",
+                key=str(number),
                 **values,
             )
             if status == "processed":
@@ -722,7 +732,8 @@ def test_prepared_rows_can_be_added_and_rolled_back(tmp_path, monkeypatch):
             text("SELECT kind, payload, user_id, status FROM jobs")
         ).one()
         assert (kind, user, status) == ("process_dataset_version", "bob", "queued")
-        assert json.loads(payload) == {
+        payload = payload if isinstance(payload, dict) else json.loads(payload)
+        assert payload == {
             "version_id": str(uuid.UUID("1" * 32)),
             "project_id": str(uuid.UUID(project)),
         }

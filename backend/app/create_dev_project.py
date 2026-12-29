@@ -8,7 +8,7 @@ import argparse
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.database.connection import create_db_engine
+from app.database.connection import open_database
 from app.database.models import Project, ProjectMember
 
 
@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument("user_id")
     args = parser.parse_args()
 
-    with Session(create_db_engine(Settings().database_url)) as session:
+    with Session(open_database(Settings())) as session:
         project = Project(name=args.name)
         session.add(project)
         session.flush()

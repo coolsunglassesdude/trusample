@@ -15,8 +15,8 @@ Copy-Item .env.example .env          # then change it as described below
 .venv\Scripts\python -m uvicorn app.main:create_app --factory --reload
 ```
 
-In `.env`, set `TRUSAMPLE_ENVIRONMENT=development`. The options below need it, and without it
-neither the server nor Alembic starts with them. Then set `TRUSAMPLE_EMAIL_MODE=log`, and
+In `.env`, set `TRUSAMPLE_ENVIRONMENT=development`. SQLite and the options below need it, and
+without it neither the server nor Alembic starts with them. Then set `TRUSAMPLE_EMAIL_MODE=log`, and
 `TRUSAMPLE_API_DOCS_ENABLED=true` for the interactive API docs at
 http://localhost:8000/docs. Sign up there or in the frontend, and open the link that appears
 in the server's log. To send real emails instead, see "Sending emails". Use `localhost`, not `127.0.0.1`: a session only works for the name it
@@ -64,6 +64,19 @@ TRUSAMPLE_SMTP_PASSWORD=       # an API key that may only send. Never commit it.
 ```powershell
 .venv\Scripts\python -m pytest
 ```
+
+The tests use SQLite. To run them on PostgreSQL, as in production, give them a server on your
+own computer whose user may create databases:
+
+```powershell
+$env:TRUSAMPLE_TEST_DATABASE_URL = "postgresql://USER:PASSWORD@127.0.0.1:5432/postgres"
+.venv\Scripts\python -m pytest
+Remove-Item Env:TRUSAMPLE_TEST_DATABASE_URL
+```
+
+They create databases named `trusample_test_...` and delete them at the end. If they are
+stopped before that, delete those by hand. Tests that need several simultaneous transactions
+are skipped on SQLite.
 
 ## How ingestion works
 
@@ -647,6 +660,20 @@ done by threads inside the application.
   twice must therefore be harmless. After three interrupted attempts it fails.
 - A job that raises an error fails at once, and `on_failure` marks its record as failed.
 - `payload` holds IDs only.
+
+## How PostgreSQL is used
+
+`app/database/connection.py` opens the database. In production, it must be PostgreSQL.
+
+- Each server has up to `TRUSAMPLE_DATABASE_CONNECTIONS` connections. A request waits up to
+  10 seconds for one, and gives it back before its answer is sent, so slow downloads don't
+  keep any.
+- A transaction waits up to 15 seconds for records that another one is changing. The address
+  can choose other limits, such as `?options=-c%20lock_timeout%3D30s`.
+- If two transactions wait for each other, PostgreSQL undoes one of them (a deadlock).
+  Uploading a file and deleting a project try again then.
+- Whenever the database stays busy, nothing is saved, and the answer is 503 with "TruSample
+  is busy right now. Try again."
 
 ## Changing the database
 

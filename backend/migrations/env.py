@@ -3,7 +3,7 @@
 from alembic import context
 
 from app.config import Settings
-from app.database.connection import create_db_engine
+from app.database.connection import open_database
 from app.database.models import Base
 
 if context.is_offline_mode():
@@ -15,7 +15,7 @@ if context.is_offline_mode():
     with context.begin_transaction():
         context.run_migrations()
 else:
-    engine = create_db_engine(Settings().database_url)
+    engine = open_database(Settings())
     with engine.connect() as connection:
         context.configure(
             connection=connection,
