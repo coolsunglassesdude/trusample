@@ -1,4 +1,5 @@
 import io
+import json
 import uuid
 from types import SimpleNamespace
 
@@ -9,10 +10,29 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.database.models import Base, Project, ProjectFile, ProjectMember
+from app.explanation.consent import CONSENT_VERSION
+from app.ingestion import isolation, reader
 from app.main import create_app
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV = b"plant_id,height_cm\r\nP1,12.5\r\nP2,\r\n"
+
+
+def read_here(stream, request, rows=None):
+    """What the separate process does, without starting one."""
+    request = json.loads(json.dumps(request))
+    return json.loads(json.dumps(reader.answer(stream, request, rows)))
+
+
+@pytest.fixture(autouse=True)
+def quick_reading(request):
+    """Starting a process for every file would take minutes. See test_isolation.py."""
+    if request.node.get_closest_marker("real_process"):
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(isolation, "_run", read_here)
+        yield
 
 
 @pytest.fixture
@@ -28,7 +48,9 @@ def make_env(tmp_path):
             **{
                 "database_url": f"sqlite:///{(root / 'test.db').as_posix()}",
                 "storage_dir": root / "originals",
+                "environment": "development",
                 "auth_mode": "dev_header",
+                "legacy_api_enabled": True,
                 **overrides,
             },
         )
@@ -60,6 +82,10 @@ def make_env(tmp_path):
         def stored_files():
             return [p for p in settings.storage_dir.rglob("*") if p.is_file()]
 
+        def originals():
+            """Without the prepared copies of datasets, see test_prepared_rows.py."""
+            return [p for p in stored_files() if p.suffix not in (".rows", ".part")]
+
         return SimpleNamespace(
             app=app,
             client=client,
@@ -68,11 +94,19 @@ def make_env(tmp_path):
             upload=upload,
             records=records,
             stored_files=stored_files,
+            originals=originals,
         )
 
     yield build
     for engine in engines:
         engine.dispose()
+
+
+def agree(client, **options):
+    """Consent to AI explanations. Nothing is sent to Claude without it."""
+    body = {"version": CONSENT_VERSION}
+    response = client.put("/api/v1/ai-consent", json=body, **options)
+    assert response.status_code == 200, response.text
 
 
 @pytest.fixture

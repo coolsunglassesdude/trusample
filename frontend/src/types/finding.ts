@@ -101,3 +101,9 @@ export interface RunExplanations extends RunResults {
   /** One entry per finding, in the same order. */
   explanations: FindingExplanations[];
 }
+
+/** The answer to a request for explanations. */
+export interface RequestedExplanations extends RunExplanations {
+  /** How many of the requested findings don't fit in what may be explained now. */
+  leftOut: number;
+}

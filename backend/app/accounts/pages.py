@@ -1,7 +1,7 @@
-"""The two pages behind emailed links.
+"""The two pages behind emailed links, as they were before the frontend had its own.
 
-The frontend has none for them yet. Opening a link changes nothing until the button is
-pressed, because mail programs open links to check them.
+They only serve links that were sent before then. Opening a link changes nothing until
+the button is pressed, because mail programs open links to check them.
 """
 
 import base64

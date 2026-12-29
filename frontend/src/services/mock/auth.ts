@@ -16,4 +16,8 @@ export const mockAuth: AuthService = {
   signOut: refuse("Sign-out is not available here. You are not signed in."),
   requestPasswordReset: refuse("Password reset is not available yet. No email was sent."),
   resendVerification: refuse("Email delivery is not available yet. No email was sent."),
+  confirmEmail: refuse("Accounts are not available here. Nothing was confirmed."),
+  resetPassword: refuse("Accounts are not available here. No password was changed."),
+  getAccount: refuse("Accounts are not available here. You are not signed in."),
+  deleteAccount: refuse("Accounts are not available here. Nothing was deleted."),
 };

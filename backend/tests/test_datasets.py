@@ -401,7 +401,7 @@ def test_original_files_are_untouched(lab):
     content = make_xlsx(Data=[["a"], [1]])
     dataset = lab.inspect(content, "data.xlsx")
     lab.preview(dataset["id"])
-    [stored] = lab.env.stored_files()
+    [stored] = lab.env.originals()
     assert stored.read_bytes() == content
 
 

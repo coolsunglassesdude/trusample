@@ -7,8 +7,18 @@ the frontend must send requests with ``credentials: "include"``.
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.accounts import cookies
-from app.api.dependencies import AccountDep, ClientDep, SettingsDep, allow_accounts
+from app.accounts.deletion import ProjectCounts
+from app.api.dependencies import (
+    AccountDeletionDep,
+    AccountDep,
+    ClientDep,
+    CurrentUserId,
+    SettingsDep,
+    allow_accounts,
+)
 from app.api.v1.auth_schemas import (
+    AccountDeletionInput,
+    AccountOut,
     ConfirmationInput,
     CredentialsInput,
     EmailInput,
@@ -28,6 +38,7 @@ def sign_up(accounts: AccountDep, client: ClientDep, body: RegistrationInput):
         name=body.name,
         email=body.email,
         password=body.password.get_secret_value(),
+        terms_version=body.terms_version,
         client=client,
     )
 
@@ -91,3 +102,33 @@ def reset_password(
         token=body.token, password=body.password.get_secret_value()
     )
     cookies.set_device(response, settings, device)
+
+
+@router.get("/account")
+def get_account(user_id: CurrentUserId, deletion: AccountDeletionDep) -> AccountOut:
+    """Who is signed in, and what deleting the account would do."""
+    account = deletion.details(user_id)
+    return AccountOut(
+        name=account.name,
+        email=account.email,
+        own_projects=account.projects.own,
+        shared_projects=account.projects.shared,
+    )
+
+
+@router.post("/delete-account", status_code=204)
+def delete_account(
+    response: Response,
+    settings: SettingsDep,
+    user_id: CurrentUserId,
+    deletion: AccountDeletionDep,
+    body: AccountDeletionInput,
+):
+    """Needs the password again. Not DELETE, whose body some servers drop."""
+    deletion.delete(
+        user_id=user_id,
+        password=body.password.get_secret_value(),
+        expected=ProjectCounts(own=body.own_projects, shared=body.shared_projects),
+    )
+    cookies.clear_session(response, settings)
+    cookies.clear_device(response, settings)

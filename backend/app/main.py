@@ -1,8 +1,9 @@
 """Application entry point: ``uvicorn app.main:create_app --factory``."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -32,6 +33,7 @@ from app.api.errors import (
 )
 from app.api.v1.errors import UnexpectedErrorMiddleware
 from app.checks.service import register_run_jobs
+from app.cleanup import CHECK_SECONDS, register_cleanup_jobs, schedule_cleanup
 from app.config import Settings
 from app.database.connection import create_db_engine
 from app.dataset.versions import register_dataset_jobs
@@ -44,8 +46,12 @@ from app.jobs.worker import JobWorker
 from app.project_brain.deletion import register_project_jobs
 from app.project_brain.errors import BrainError
 from app.reports.service import register_report_jobs
+from app.usage import SimultaneousReads
 
 logger = logging.getLogger(__name__)
+
+# They mostly wait for the email server, and one that is slow must not hold up the rest.
+_EMAIL_WORKERS = 2
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -63,13 +69,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     if settings.email_mode == "log":
         logger.warning("EMAIL_MODE=log writes emails to this log. Never deploy this.")
+    if settings.legacy_api_enabled:
+        logger.warning("LEGACY_API_ENABLED serves /api/projects. Never deploy this.")
+    if settings.api_docs_enabled:
+        logger.warning("API_DOCS_ENABLED shows the API to anyone. Never deploy this.")
 
-    app = FastAPI(title="TruSample API", lifespan=_run_background_jobs)
+    app = FastAPI(
+        title="TruSample API",
+        lifespan=_run_background_jobs,
+        # Without it, FastAPI serves neither the description nor /docs and /redoc.
+        openapi_url="/openapi.json" if settings.api_docs_enabled else None,
+    )
     app.state.settings = settings
     app.state.engine = create_db_engine(settings.database_url)
     app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.storage = LocalOriginalStorage(settings.storage_dir)
     app.state.claude = ClaudeClient(settings)
+    app.state.reads = SimultaneousReads(settings.max_simultaneous_reads_per_user)
     app.state.jobs = JobQueue()
     register_project_jobs(app.state.jobs, app.state.storage)
     register_document_jobs(app.state.jobs, app.state.storage, settings)
@@ -80,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     register_report_jobs(app.state.jobs, app.state.storage)
     register_account_jobs(app.state.jobs, settings)
+    register_cleanup_jobs(app.state.jobs)
 
     # The last one added is the first to see a request.
     app.add_middleware(UnexpectedErrorMiddleware)
@@ -97,14 +114,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(BrainError, handle_brain_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
-    app.include_router(routes_projects.router)
-    app.include_router(routes_files.router)
-    app.include_router(routes_experiments.router)
-    app.include_router(routes_methodology.router)
-    app.include_router(routes_research.router)
-    app.include_router(routes_brain.router)
-    app.include_router(routes_datasets.router)
-    app.include_router(routes_validation.router)
+    if settings.legacy_api_enabled:
+        app.include_router(routes_projects.router)
+        app.include_router(routes_files.router)
+        app.include_router(routes_experiments.router)
+        app.include_router(routes_methodology.router)
+        app.include_router(routes_research.router)
+        app.include_router(routes_brain.router)
+        app.include_router(routes_datasets.router)
+        app.include_router(routes_validation.router)
     app.include_router(v1.router)
     app.include_router(pages.router)
     return app
@@ -112,13 +130,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 @asynccontextmanager
 async def _run_background_jobs(app: FastAPI) -> AsyncIterator[None]:
-    worker = JobWorker(
-        app.state.session_factory,
-        app.state.jobs,
-        threads=app.state.settings.job_workers,
-    )
-    worker.start()
+    settings = app.state.settings
+    workers = [
+        JobWorker(app.state.session_factory, app.state.jobs, lane=lane, threads=threads)
+        for lane, threads in (
+            ("email", _EMAIL_WORKERS),
+            ("files", settings.file_workers),
+            ("explanations", settings.explanation_workers),
+            ("general", settings.job_workers),
+        )
+    ]
+    for worker in workers:
+        worker.start()
+    cleanup = asyncio.create_task(_schedule_cleanups(app))
     try:
         yield
     finally:
-        await run_in_threadpool(worker.stop)
+        cleanup.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup
+        await asyncio.gather(*(run_in_threadpool(w.stop) for w in workers))
+
+
+async def _schedule_cleanups(app: FastAPI) -> None:
+    while True:
+        await run_in_threadpool(
+            schedule_cleanup, app.state.session_factory, app.state.jobs
+        )
+        await asyncio.sleep(CHECK_SECONDS)

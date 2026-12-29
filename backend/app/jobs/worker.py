@@ -13,11 +13,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, or_, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from app.database.models import Job, JobStatus, utc_now
-from app.jobs.queue import JobFailure, JobQueue
+from app.jobs.queue import JobFailure, JobQueue, Lane
 from app.project_brain.errors import BrainError
 
 # Log IDs, codes and exception types only: messages may hold research content.
@@ -40,17 +40,21 @@ class _Claim:
 
 
 class JobWorker:
+    """Does the jobs of one lane, or of all lanes."""
+
     def __init__(
         self,
         session_factory: sessionmaker[Session],
         queue: JobQueue,
         *,
+        lane: Lane | None = None,
         threads: int = 1,
         poll_seconds: float = 0.5,
         lease_seconds: float = 60,
     ):
         self._session_factory = session_factory
         self._queue = queue
+        self._lane = lane
         self._poll_seconds = poll_seconds
         self._lease = timedelta(seconds=lease_seconds)
         self._stopping = threading.Event()
@@ -59,7 +63,9 @@ class JobWorker:
         self._active: set[uuid.UUID] = set()
         self._threads = [
             # Daemon threads, so that a long job can't keep the server from stopping.
-            threading.Thread(target=self._loop, name=f"job-worker-{n}", daemon=True)
+            threading.Thread(
+                target=self._loop, name=f"job-{lane or 'worker'}-{n}", daemon=True
+            )
             for n in range(1, threads + 1)
         ]
 
@@ -101,7 +107,12 @@ class JobWorker:
             self._stopping.wait(wait)
 
     def _claim(self) -> _Claim | None:
-        if not self._queue.kinds:
+        kinds = [
+            name
+            for name, kind in self._queue.kinds.items()
+            if self._lane in (None, kind.lane)
+        ]
+        if not kinds:
             return None
         # One thread at a time; the UPDATE settles races with other servers.
         with self._lock, self._session_factory() as session:
@@ -111,14 +122,35 @@ class JobWorker:
                     Job.status == JobStatus.QUEUED,
                     and_(Job.status == JobStatus.RUNNING, Job.lease_expires_at < now),
                 )
+                # Both are empty for jobs without a user. Only this lane counts: someone
+                # whose explanations take long can still upload and validate.
+                other = aliased(Job)
+                is_users_turn = ~exists().where(
+                    other.user_id == Job.user_id,
+                    other.kind.in_(kinds),
+                    other.status == JobStatus.RUNNING,
+                    or_(
+                        other.lease_expires_at >= now, other.id.in_(list(self._active))
+                    ),
+                )
+                last_turn = (
+                    select(func.max(other.finished_at))
+                    .where(other.user_id == Job.user_id, other.kind.in_(kinds))
+                    .scalar_subquery()
+                )
                 job = session.execute(
                     select(Job.id, Job.kind, Job.payload, Job.attempts)
                     .where(
                         is_waiting,
-                        Job.kind.in_(list(self._queue.kinds)),
+                        is_users_turn,
+                        Job.kind.in_(kinds),
                         Job.id.not_in(list(self._active)),
                     )
-                    .order_by(Job.created_at, Job.id)
+                    # Whoever has waited longest since their last turn, and the oldest job
+                    # of theirs. Databases disagree on where NULL belongs.
+                    .order_by(
+                        last_turn.is_not(None), last_turn, Job.created_at, Job.id
+                    )
                     .limit(1)
                 ).one_or_none()
                 if job is None:
@@ -126,12 +158,18 @@ class JobWorker:
                 attempt = job.attempts + 1
                 claimed = session.execute(
                     update(Job)
-                    .where(Job.id == job.id, Job.attempts == job.attempts, is_waiting)
+                    .where(
+                        Job.id == job.id,
+                        Job.attempts == job.attempts,
+                        is_waiting,
+                        is_users_turn,
+                    )
                     .values(
                         status=JobStatus.RUNNING,
                         attempts=attempt,
                         lease_expires_at=now + self._lease,
                     )
+                    .execution_options(synchronize_session=False)
                 )
                 session.commit()
                 if claimed.rowcount == 1:

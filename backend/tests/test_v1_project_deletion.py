@@ -17,7 +17,8 @@ from app.reports import service as reports_service
 # The only tables that may keep something after every project is gone.
 SHARED = {
     "accounts", "account_attempts", "account_devices", "account_emails",
-    "account_sessions", "jobs", "retired_numbers",
+    "account_sessions", "ai_consents", "jobs", "retired_numbers", "usage_events",
+    "usage_lock",
 }  # fmt: skip
 
 
@@ -128,7 +129,8 @@ def test_everything_disappears_from_the_website_and_the_disk(lab, claude):  # no
     assert set(states(lab.explained(findings))) == {"completed"}
     report = lab.written("combined", run=run)
     assert report["status"] == "ready"
-    assert len(lab.env.stored_files()) == len(kept_files) + 4  # 3 originals and a PDF
+    assert len(lab.env.stored_files()) == len(kept_files) + 5
+    # 3 originals, the prepared rows of one, and a PDF.
 
     lab.delete()
     assert lab.call("GET", lab.project, 404) == {

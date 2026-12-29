@@ -24,7 +24,13 @@ const columns: { title: string; items: FooterItem[] }[] = [
       { label: "Get Started", href: routes.signUp },
     ],
   },
-  { title: "Legal", items: [{ label: "Privacy Policy" }, { label: "Terms of Service" }] },
+  {
+    title: "Legal",
+    items: [
+      { label: "Privacy Policy", href: routes.privacy },
+      { label: "Terms of Service", href: routes.terms },
+    ],
+  },
 ];
 
 export function LandingFooter() {

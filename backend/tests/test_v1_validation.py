@@ -490,7 +490,7 @@ def test_a_failed_run_has_a_reason_and_no_findings(lab, monkeypatch):
     assert lab.finished(ref)["run"]["status"] == "completed"
 
 
-def test_a_run_fails_if_the_original_is_gone(lab):
+def test_a_run_fails_if_the_data_is_gone(lab):
     ref = lab.dataset(TRIAL)
     run = lab.start(ref, "general")
     for path in lab.env.stored_files():
@@ -499,7 +499,13 @@ def test_a_run_fails_if_the_original_is_gone(lab):
     lab.work()
     details = lab.run(run)
     assert details["status"] == "failed"
-    assert details["failureReason"] == "The file could not be read. It may be damaged."
+    # A job looks for the original, and then the dataset says why.
+    assert details["failureReason"].startswith("This dataset is being prepared")
+    run = lab.start(ref, "general")
+    lab.work()
+    assert lab.run(run)["failureReason"] == (
+        "The file could not be read. It may be damaged."
+    )
 
 
 def test_an_interrupted_run_is_done_again_and_only_once(lab, monkeypatch):

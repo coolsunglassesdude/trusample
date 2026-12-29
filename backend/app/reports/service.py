@@ -38,6 +38,7 @@ from app.project_brain.errors import ConflictError, InvalidError, NotFoundError
 from app.project_brain.transactions import transaction
 from app.reports.content import Source, includes_explanations, write_content
 from app.reports.pdf import render_pdf
+from app.usage import UsageLimits
 
 # Log IDs only: reports hold research content.
 logger = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ class ReportService:
         runs: DatasetRunService,
         explanations: FindingExplanationService,
         jobs: JobQueue,
+        usage: UsageLimits,
     ):
         self._session = session
         self._storage = storage
@@ -70,6 +72,7 @@ class ReportService:
         self._runs = runs
         self._explanations = explanations
         self._jobs = jobs
+        self._usage = usage
 
     # Reading
 
@@ -179,7 +182,10 @@ class ReportService:
             requested_at=now,
         )
         self._session.add(report)
-        self._jobs.add(self._session, WRITE_REPORT, {"report_id": str(report.id)})
+        self._jobs.add(
+            self._session, WRITE_REPORT, {"report_id": str(report.id)}, user_id=user_id
+        )
+        self._usage.add_report(user_id)
         return report
 
     def _saving(self):

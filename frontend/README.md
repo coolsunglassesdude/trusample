@@ -32,8 +32,9 @@ without a slash at the end. It is read when the app is built, so build again aft
 The backend must know this app too. In its `.env`:
 
 - `TRUSAMPLE_CORS_ORIGINS=["http://localhost:3000"]` lets the app call it.
-- `TRUSAMPLE_FRONTEND_URL` is where its emails and pages link to.
-- `TRUSAMPLE_EMAIL_MODE=log` writes the emails to its log, to sign up on your own computer.
+- `TRUSAMPLE_FRONTEND_URL` is the address of this app, which the links in its emails open.
+- `TRUSAMPLE_EMAIL_MODE=log` writes the emails to its log, to sign up on your own computer. It needs
+  `TRUSAMPLE_ENVIRONMENT=development`. The backend's README explains how to send real ones.
 
 Open the app at `localhost`, not `127.0.0.1`. When hosted, serve both on the same main domain, such as
 `app.example.org` and `api.example.org`. Otherwise browsers do not send the session.

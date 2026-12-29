@@ -3,6 +3,7 @@
 import logging
 import time
 import uuid
+from collections.abc import Callable
 
 from sqlalchemy import ColumnElement, Table, delete, select
 from sqlalchemy.orm import Session
@@ -41,14 +42,15 @@ class ProjectDeletionService:
                     "project_in_use",
                     "Something was added to this project just now. Try again.",
                 ):
-                    self._delete_records(project_id)
+                    self.delete_records(project_id)
                 break
             except ConflictError:
                 if attempt == _ATTEMPTS:
                     raise
         logger.info("Project deleted id=%s", project_id)
 
-    def _delete_records(self, project_id: uuid.UUID) -> None:
+    def delete_records(self, project_id: uuid.UUID) -> None:
+        """The same without committing, as a part of the caller's transaction."""
         retire_numbers(self._session, project_id)
         for table, is_owned in reversed(_owned_rows(project_id).items()):
             self._session.execute(delete(table).where(is_owned))
@@ -78,19 +80,29 @@ def _owned_rows(project_id: uuid.UUID) -> dict[Table, ColumnElement[bool]]:
     return owned
 
 
+def discard_patiently(discard: Callable[[], None]) -> None:
+    """Try for a while, because the file may be in use. ``discard`` may be repeated."""
+    for wait in _FILE_WAITS:
+        try:
+            return discard()
+        except OSError:
+            time.sleep(wait)
+    discard()
+
+
 def register_project_jobs(jobs: JobQueue, storage: OriginalStorage) -> None:
     def run(session: Session, payload: dict) -> None:
+        project_id = uuid.UUID(payload["project_id"])
+        is_there = session.get(Project, project_id) is not None
+        session.rollback()  # no transaction is open during the work
+        if is_there:  # only if an old copy of the database was restored
+            logger.error("Files kept, because the project exists id=%s", project_id)
+            return
         # All files of a project are stored in a folder named after it.
-        folder = str(uuid.UUID(payload["project_id"]))
-        for wait in _FILE_WAITS:
-            try:
-                return storage.discard_folder(folder)
-            except OSError:
-                time.sleep(wait)
-        storage.discard_folder(folder)
+        discard_patiently(lambda: storage.discard_folder(str(project_id)))
 
     def on_failure(session: Session, payload: dict, failure: JobFailure) -> None:
-        # Nothing shows the project any more, so only an administrator can act.
+        # Nothing shows the project any more. The daily cleanup tries again.
         logger.error("Files not deleted project=%s", payload["project_id"])
 
     jobs.register(DELETE_PROJECT_FILES, JobKind(run, on_failure))

@@ -1,19 +1,20 @@
 """Named datasets and their versions: uploading, reading and listing them.
 
 Every upload is a new version of one dataset, stored at once and read by a background
-job. The original is only ever read, and no version replaces another.
+job. The original is only ever read, and no version replaces another. Rows are shown and
+checked from a copy that the job prepares, see ``rows.py``.
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import islice
 from typing import BinaryIO
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from app.activity.log import record_activity
@@ -28,18 +29,20 @@ from app.database.models import (
     NamedDataset,
     PreparationEntry,
     ProcessingStatus,
+    Project,
     ProjectFile,
 )
 from app.database.repositories import FileRepository
-from app.dataset.display import as_text
-from app.dataset.profile import TableProfile, data_rows
-from app.dataset.reading import DATASET_FILE_TYPES, NO_TABLE, Table
-from app.dataset.service import DatasetService
+from app.dataset.profile import TableProfile
+from app.dataset.reading import DATASET_FILE_TYPES, NO_TABLE
+from app.dataset.rows import DamagedRowsError, PreparedRows
+from app.dataset.service import DatasetService, PreparedTable, rows_folder
 from app.ingestion.incoming import IncomingFile
 from app.ingestion.service import IngestionService
 from app.ingestion.storage import OriginalStorage
 from app.ingestion.validation import check_upload
 from app.jobs.queue import JobFailure, JobKind, JobQueue
+from app.project_brain.deletion import discard_patiently
 from app.project_brain.errors import (
     BrainError,
     ConflictError,
@@ -47,11 +50,12 @@ from app.project_brain.errors import (
     NotFoundError,
 )
 from app.project_brain.transactions import transaction
+from app.usage import UsageLimits
 
 # Log IDs only: names and values may be sensitive research information.
 logger = logging.getLogger(__name__)
 
-PROCESS_VERSION = "process_dataset_version"  # migration 0013 adds such jobs too
+PROCESS_VERSION = "process_dataset_version"  # 0013 and 0025 add such jobs too
 
 DataRow = list[str | None]
 
@@ -90,8 +94,10 @@ class DatasetVersionService:
         jobs: JobQueue,
     ):
         self._session = session
+        self._storage = storage
         self._settings = settings
         self._jobs = jobs
+        self._usage = UsageLimits(session, settings)
         self._names = NamedDatasetRepository(session)
         self._ingestion = IngestionService(settings, storage, FileRepository(session))
         self._tables = DatasetService(session, storage, settings)
@@ -171,36 +177,54 @@ class DatasetVersionService:
     def read_rows(
         self, view: VersionView, *, start: int, count: int
     ) -> Sequence[DataRow]:
-        """Values as they are written. Only blank ones are None."""
-        width = len(view.profile.columns)
-        if start >= view.profile.row_count:
-            return []
-        with self.open_table(view) as table:
-            found = []
-            for row in islice(data_rows(table), start, start + count):
-                values = [as_text(value) for value in row[:width]]
-                found.append(values + [None] * (width - len(values)))
-            return found
+        """Values as they are written, but long texts are cut. Only blank ones are None."""
+        with self.prepared_rows(view) as rows:
+            return [row for _, row in rows.shown(start, count, len(view.profile.columns))]
 
     def numbered_rows(
         self, view: VersionView, numbers: Iterable[int]
     ) -> Sequence[tuple[int, DataRow]]:
         """Rows by their number in the file, where the header is usually row 1."""
-        wanted = set(numbers)
-        width = len(view.profile.columns)
-        found = []
-        with self.open_table(view) as table:
-            for number, row in table.rows:
-                if len(found) == len(wanted):
-                    break
-                if number in wanted:
-                    values = [as_text(value) for value in row[:width]]
-                    found.append((number, values + [None] * (width - len(values))))
-        return found
+        with self.prepared_rows(view) as rows:
+            return rows.shown_numbers(set(numbers), len(view.profile.columns))
 
-    def open_table(self, view: VersionView) -> AbstractContextManager[Table]:
-        """The table of a version that was read, from the original file."""
-        return self._tables.open(view.dataset.project_id, view.version.table_id)
+    @contextmanager
+    def prepared_rows(self, view: VersionView) -> Iterator[PreparedRows]:
+        """The rows of a version that was read, from their prepared copy.
+
+        If it is missing or damaged, a job makes a new one from the original.
+        """
+        table = self._session.get_one(Dataset, view.version.table_id)
+        if table.rows_key is None and view.version.failure_reason:
+            raise ConflictError("dataset_failed", view.version.failure_reason)
+        try:
+            if table.rows_key:
+                with self._storage.open(table.rows_key) as stream:
+                    yield PreparedRows(stream)
+                return
+        except (FileNotFoundError, DamagedRowsError) as error:
+            logger.error(
+                "Prepared rows lost id=%s error=%s", view.version.id, type(error).__name__
+            )
+            self._prepare_again(view, table)
+        raise ConflictError(
+            "dataset_preparing",
+            "This dataset is being prepared for viewing. Try again in a moment.",
+        )
+
+    def _prepare_again(self, view: VersionView, table: Dataset) -> None:
+        with self._saving():
+            # Of simultaneous requests, only one adds a job.
+            forgotten = self._session.execute(
+                update(Dataset)
+                .where(Dataset.id == table.id, Dataset.rows_key == table.rows_key)
+                .values(rows_key=None, rows_bytes=None)
+                .execution_options(synchronize_session=False)
+            )
+            if forgotten.rowcount:
+                self._add_job(
+                    view.dataset.project_id, view.version.id, table.created_by
+                )
 
     # Preparing
 
@@ -268,9 +292,7 @@ class DatasetVersionService:
                 status=DatasetStatus.PROCESSING,
             )
             self._session.add(version)
-            self._jobs.add(
-                self._session, PROCESS_VERSION, {"version_id": str(version.id)}
-            )
+            self._add_job(project_id, version.id, user_id)
             record_activity(
                 self._session,
                 project_id,
@@ -293,6 +315,13 @@ class DatasetVersionService:
             project_id, dataset.id, number, file.id,
         )
         return dataset, number
+
+    def _add_job(
+        self, project_id: uuid.UUID, version_id: uuid.UUID, user_id: str
+    ) -> None:
+        # The project too, to find the files if it is deleted meanwhile.
+        payload = {"version_id": str(version_id), "project_id": str(project_id)}
+        self._jobs.add(self._session, PROCESS_VERSION, payload, user_id=user_id)
 
     def _find_or_create(
         self, project_id: uuid.UUID, target: NewDataset | uuid.UUID, user_id: str
@@ -330,32 +359,100 @@ class DatasetVersionService:
 
     # Processing, in a background job
 
-    def process(self, version_id: uuid.UUID) -> None:
+    def process(self, version_id: uuid.UUID, project_id: uuid.UUID | None) -> None:
+        """Read a new version, or only prepare its rows if it was read before.
+
+        It can be repeated: what is done already is not done again, and files that an
+        interrupted attempt left behind are deleted.
+        """
         version = self._session.get(DatasetVersion, version_id)
-        if version is None or version.status is not DatasetStatus.PROCESSING:
-            return
+        if version and self._is_waiting(version):
+            self._process(version)
+        self._session.rollback()  # no transaction is open during the work
+        if project_id:  # not in jobs from before there were such files
+            discard_patiently(lambda: self._discard_leftovers(project_id, version_id))
+            self._session.rollback()
+
+    def _is_waiting(self, version: DatasetVersion) -> bool:
+        if version.status is DatasetStatus.PROCESSED:
+            return self._session.get_one(Dataset, version.table_id).rows_key is None
+        return version.status is DatasetStatus.PROCESSING
+
+    def _discard_leftovers(self, project_id: uuid.UUID, version_id: uuid.UUID) -> None:
+        """Files of this version that no record refers to. Raises OSError if in use."""
+        key = self._session.scalar(
+            select(Dataset.rows_key)
+            .join(DatasetVersion, DatasetVersion.table_id == Dataset.id)
+            .where(DatasetVersion.id == version_id)
+        )
+        if key:
+            self._storage.discard_others(key)
+        elif self._session.get(Project, project_id):
+            self._storage.discard_folder(rows_folder(project_id, version_id))
+        else:  # its folder may have been made again after it was deleted
+            self._storage.discard_folder(str(project_id))
+
+    def _process(self, version: DatasetVersion) -> None:
+        version_id = version.id
+        is_new = version.status is DatasetStatus.PROCESSING
         file = self._session.get_one(ProjectFile, version.file_id)
+        # It is read twice, but the time limit is for both together.
+        end = time.monotonic() + self._settings.max_file_processing_seconds
         if file.processing_status is not ProcessingStatus.COMPLETED:
             self._ingestion.process(file)
         try:
             if file.processing_status is not ProcessingStatus.COMPLETED:
                 raise InvalidError("file_unreadable", file.processing_error or "")
-            self._read(version, file)
+            self._read(version, file, seconds=end - time.monotonic())
         except BrainError as error:
             self._session.rollback()
+            if not is_new:
+                # It could be read before, so perhaps the storage is only unavailable. The
+                # job fails, and the daily cleanup tries again.
+                raise
             with self._saving():
                 self.mark_failed(version_id, error.message)
 
-    def _read(self, version: DatasetVersion, file: ProjectFile) -> None:
-        """Find and describe the table, and save both or neither."""
-        # Datasets from before versions existed already have a table.
+    def _read(
+        self, version: DatasetVersion, file: ProjectFile, *, seconds: float
+    ) -> None:
+        """Find and describe the table, prepare its rows, and save all or nothing."""
+        # Datasets that were read before have one, and may only lack the rows.
         table = version.table_id and self._session.get_one(Dataset, version.table_id)
-        if table:
-            sheet_name, header_row = table.sheet_name, table.header_row
-        else:
-            sheet_name, header_row = self._tables.locate(file)
-        inspection, profile = self._tables.describe(file, sheet_name, header_row)
+        sheet_name, header_row = (
+            (table.sheet_name, table.header_row) if table else (None, None)
+        )
+        version_id = version.id
+        self._session.commit()  # no transaction is open during the work
+        with self._tables.prepare(
+            file, sheet_name, header_row, version_id, seconds=seconds
+        ) as prepared:
+            prepared.is_saved = self._save(version_id, file, prepared)
+        if prepared.is_saved:
+            logger.info(
+                "Dataset version read id=%s rows=%d bytes=%d",
+                version_id,
+                prepared.described.profile.row_count,
+                prepared.rows_bytes,
+            )
+
+    def _save(
+        self, version_id: uuid.UUID, file: ProjectFile, prepared: PreparedTable
+    ) -> bool:
+        """Return False if it is not needed any more."""
+        described, profile = prepared.described, prepared.described.profile
         with self._saving():
+            self._names.lock_version(version_id)
+            # Meanwhile another server may have done it, or the project was deleted.
+            self._session.expire_all()
+            version = self._session.get(DatasetVersion, version_id)
+            if version is None or not self._is_waiting(version):
+                return False
+            is_new = version.status is DatasetStatus.PROCESSING
+            table = version.table_id and self._session.get_one(Dataset, version.table_id)
+            if not is_new and not _is_same_table(version.profile, profile):
+                logger.error("Original altered file=%s", version.file_id)
+                raise InvalidError("file_unreadable", "The original file has changed.")
             if not table:
                 if not profile.row_count:
                     raise InvalidError("no_table", NO_TABLE)
@@ -366,30 +463,46 @@ class DatasetVersionService:
                     experiment_id=dataset.experiment_id,
                     file_id=file.id,
                     file_version=file.version,
-                    sheet_name=sheet_name,
-                    header_row=header_row,
+                    sheet_name=described.sheet_name,
+                    header_row=described.header_row,
                     replaces_dataset_id=self._names.previous_table(version),
-                    inspection=inspection.model_dump(mode="json"),
+                    inspection=described.inspection.model_dump(mode="json"),
                     created_by=file.uploaded_by,
                 )
                 self._session.add(table)
                 self._session.flush()  # the version refers to it
                 version.table_id = table.id
-            version.profile = profile.model_dump(mode="json")
-            version.status = DatasetStatus.PROCESSED
-        logger.info("Dataset version read id=%s rows=%d", version.id, profile.row_count)
+            if is_new:
+                version.profile = profile.model_dump(mode="json")
+                version.status = DatasetStatus.PROCESSED
+            version.failure_reason = None
+            table.rows_key = prepared.rows_key
+            table.rows_bytes = prepared.rows_bytes
+            # Datasets that could be used before must not stop working because of a limit.
+            self._usage.add_rows(
+                table.created_by, prepared.rows_bytes, may_refuse=is_new
+            )
+        return True
 
     def mark_failed(self, version_id: uuid.UUID, reason: str) -> None:
-        """Without committing."""
+        """Without committing. A version that was read before stays so."""
         version = self._session.get(DatasetVersion, version_id)
-        if version and version.status is DatasetStatus.PROCESSING:
-            version.status = DatasetStatus.FAILED
+        if version and self._is_waiting(version):
+            if version.status is DatasetStatus.PROCESSING:
+                version.status = DatasetStatus.FAILED
             version.failure_reason = reason or "The file could not be read."
 
     def _saving(self):
         return transaction(
             self._session, "edit_conflict", "Something changed meanwhile. Try again."
         )
+
+
+def _is_same_table(old: dict, new: TableProfile) -> bool:
+    known = TableProfile.model_validate(old)
+    return known.row_count == new.row_count and (
+        [column.name for column in known.columns] == [c.name for c in new.columns]
+    )
 
 
 def _lineage(target: NewDataset | uuid.UUID) -> str:
@@ -422,10 +535,13 @@ def register_dataset_jobs(
         return DatasetVersionService(session, storage, settings, jobs)
 
     def run(session: Session, payload: dict) -> None:
-        service(session).process(uuid.UUID(payload["version_id"]))
+        project_id = payload.get("project_id")
+        service(session).process(
+            uuid.UUID(payload["version_id"]), project_id and uuid.UUID(project_id)
+        )
 
     def on_failure(session: Session, payload: dict, failure: JobFailure) -> None:
         version_id = uuid.UUID(payload["version_id"])
         service(session).mark_failed(version_id, failure.message)
 
-    jobs.register(PROCESS_VERSION, JobKind(run, on_failure))
+    jobs.register(PROCESS_VERSION, JobKind(run, on_failure, lane="files"))

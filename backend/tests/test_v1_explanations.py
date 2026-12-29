@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import anthropic
 import httpx2 as httpx
 import pytest
+from conftest import agree
 from sqlalchemy import update
 from test_explanations import explain_issue
 from test_v1_datasets import at_once
@@ -61,6 +62,7 @@ def lab(env):
 @pytest.fixture
 def claude(lab):
     """A simulated Claude API. Replace ``respond`` or ``write`` to change it."""
+    agree(lab.env.client)
 
     def write(content):
         return [explain_issue(issue) for issue in content["issues"]]
@@ -120,6 +122,7 @@ def test_from_the_request_to_the_explanation(lab, claude, ids):
     queued = lab.generate(ids[:2])
     assert states(queued) == ["generating"] * 2 + ["not_generated"] * 3
     assert claude.bodies == []  # the answer does not wait for Claude
+    assert queued.pop("leftOut") == 0
     assert lab.explanations() == queued
     assert lab.activity()[0] == ("explanations_requested", "VR-0001")
 
@@ -317,7 +320,7 @@ def test_finished_groups_are_saved_and_an_outage_stops_the_rest(lab, claude):
     assert len(claude.bodies) == 2  # the third group was not tried
 
 
-def test_an_interrupted_request_continues_where_it_was(lab, claude):
+def test_an_interrupted_request_continues_with_the_next_group(lab, claude):
     ids = many(lab)
     respond = claude.respond
 
@@ -341,9 +344,11 @@ def test_an_interrupted_request_continues_where_it_was(lab, claude):
         )
         session.commit()
     lab.work()
-    assert states(lab.explanations()) == ["completed"] * 12
-    assert lab.count(FindingExplanation) == 12
-    assert [len(sent["issues"]) for sent in claude.sent] == [5, 5, 5, 2]
+    # Claude may have got the second group, so it is not sent again.
+    found = states(lab.explanations())
+    assert found == ["completed"] * 5 + ["failed"] * 5 + ["completed"] * 2
+    assert lab.count(FindingExplanation) == 7
+    assert [len(sent["issues"]) for sent in claude.sent] == [5, 5, 2]
 
 
 def test_nobody_pays_twice_for_simultaneous_requests(lab, claude, ids):

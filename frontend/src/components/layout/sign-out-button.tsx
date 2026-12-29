@@ -5,15 +5,7 @@ import { Button } from "@/components/shared/button";
 import { useSubmission } from "@/hooks/use-submission";
 import { routes } from "@/navigation/routes";
 import { services } from "@/services";
-
-/** A full load drops everything the screens still hold of this account. */
-function leave() {
-  // The browser's Back button can bring back a page it kept in memory, still showing the data.
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted) window.location.reload();
-  });
-  window.location.assign(routes.signIn);
-}
+import { leaveAccount } from "@/utils/leave-account";
 
 /** Shown in the header of every app screen outside Demo Mode. */
 export function SignOutButton() {
@@ -26,7 +18,11 @@ export function SignOutButton() {
           {failure}
         </p>
       )}
-      <Button size="sm" busy={saving} onClick={() => submit(services.auth.signOut, leave)}>
+      <Button
+        size="sm"
+        busy={saving}
+        onClick={() => submit(services.auth.signOut, () => leaveAccount(routes.signIn))}
+      >
         <LogOut aria-hidden className="size-4 max-sm:hidden" />
         Sign Out
       </Button>

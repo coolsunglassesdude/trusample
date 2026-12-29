@@ -18,10 +18,15 @@ export const routes = {
   dashboard: "/dashboard",
   projects: "/projects",
   activity: "/activity",
+  account: "/account",
   signIn: "/sign-in",
   signUp: "/sign-up",
   forgotPassword: "/forgot-password",
+  /** Emailed links open these two, with a key behind "#". The backend knows both addresses. */
   verifyEmail: "/verify-email",
+  resetPassword: "/reset-password",
+  privacy: "/privacy",
+  terms: "/terms",
   /** Starts or continues Demo Mode, then opens the dashboard. */
   demo: "/demo",
   demoExit: "/demo/exit",

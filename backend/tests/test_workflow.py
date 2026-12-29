@@ -92,5 +92,5 @@ def test_from_project_to_explained_report(env, claude):  # noqa: F811
     assert call("GET", f"{run_url}/report") == report
 
     # The originals are still exactly what was uploaded.
-    stored = {hashlib.sha256(f.read_bytes()).digest() for f in env.stored_files()}
+    stored = {hashlib.sha256(f.read_bytes()).digest() for f in env.originals()}
     assert stored == {hashlib.sha256(content).digest() for content in (PLAN, DATA)}

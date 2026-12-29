@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import (
@@ -13,6 +13,7 @@ from app.api.dependencies import (
     OwnProject,
     ResearchSetDep,
     VariableMappingDep,
+    limit_reads,
 )
 from app.api.v1 import files
 from app.api.v1.dataset_schemas import (
@@ -76,7 +77,7 @@ def register_version(
     return DatasetVersionRef(dataset_id=dataset.id, name=dataset.name, version=version)
 
 
-@router.get("/{dataset_id}/versions/{version}")
+@router.get("/{dataset_id}/versions/{version}", dependencies=[Depends(limit_reads)])
 def get_dataset_overview(
     project_id: OwnProject,
     dataset_id: uuid.UUID,
@@ -89,7 +90,9 @@ def get_dataset_overview(
     )
 
 
-@router.get("/{dataset_id}/versions/{version}/rows")
+@router.get(
+    "/{dataset_id}/versions/{version}/rows", dependencies=[Depends(limit_reads)]
+)
 def list_rows(
     project_id: OwnProject,
     dataset_id: uuid.UUID,
@@ -98,7 +101,7 @@ def list_rows(
     page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
     page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
 ) -> RowPage:
-    """The rows in file order, with every value as it is written."""
+    """The rows in file order, with every value as it is written. Long texts are cut."""
     rows, total = datasets.rows(
         project_id, dataset_id, version, page=page, page_size=page_size
     )

@@ -7,7 +7,7 @@ which requirements of a methodology document may drive validation, and verifies 
 import logging
 import uuid
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import BinaryIO
 
@@ -41,18 +41,26 @@ from app.ingestion.service import IngestionService
 from app.ingestion.storage import OriginalStorage
 from app.ingestion.validation import check_upload
 from app.jobs.queue import JobFailure, JobKind, JobQueue
+from app.project_brain.deletion import discard_patiently
 from app.project_brain.errors import ConflictError, NotFoundError
 from app.project_brain.transactions import transaction
+from app.usage import UsageLimits
 
 # Log IDs only: names and content may be sensitive research information.
 logger = logging.getLogger(__name__)
 
 PROCESS_DOCUMENT = "process_document"
+DELETE_DOCUMENT_FILE = "delete_document_file"
+# As in the frontend. Explanations and mappings load all of them.
+MAX_CONFIRMED_REQUIREMENTS = 200
 # As in the frontend. Research context may also be data.
 FORMATS = {
     DocumentCategory.METHODOLOGY: ("pdf", "docx", "txt"),
     DocumentCategory.RESEARCH_CONTEXT: ("pdf", "docx", "txt", "csv", "xlsx"),
 }
+_LIMIT = (
+    f"A document can have up to {MAX_CONFIRMED_REQUIREMENTS} confirmed requirements."
+)
 
 
 @dataclass(frozen=True)
@@ -83,6 +91,7 @@ class DocumentService:
         self._settings = settings
         self._jobs = jobs
         self._files = FileRepository(session)
+        self._usage = UsageLimits(session, settings)
         self._ingestion = IngestionService(settings, storage, self._files)
 
     # Reading
@@ -150,7 +159,7 @@ class DocumentService:
                 status=DocumentStatus.PROCESSING,
             )
             self._session.add(document)
-            self._queue_processing(document.id)
+            self._queue_processing(document.id, user_id)
             self._record(
                 ActivityType.DOCUMENT_UPLOADED, project_id, incoming.filename, user_id
             )
@@ -170,7 +179,7 @@ class DocumentService:
         return DocumentView(document, file, experiment and experiment.name)
 
     def reprocess(
-        self, project_id: uuid.UUID, document_id: uuid.UUID
+        self, project_id: uuid.UUID, document_id: uuid.UUID, *, user_id: str
     ) -> DocumentDetailsView:
         """Read the original again. Decisions that were made are kept."""
         document = self.get(project_id, document_id).document
@@ -186,7 +195,8 @@ class DocumentService:
                 .execution_options(synchronize_session=False)
             )
             if queued.rowcount:
-                self._queue_processing(document_id)
+                self._queue_processing(document_id, user_id)
+                self._usage.add_reading(user_id)
             else:
                 self._session.refresh(document)
                 if document.verified:
@@ -230,8 +240,10 @@ class DocumentService:
             self._record(
                 ActivityType.DOCUMENT_DELETED, project_id, file.original_filename, user_id
             )
+            # A job, so that the file goes even if it is in use or the server stops now.
+            payload = {"storage_key": file.storage_key}
+            self._jobs.add(self._session, DELETE_DOCUMENT_FILE, payload)
         logger.info("Document deleted project=%s id=%s", project_id, document_id)
-        self._discard(file.storage_key, document_id)
 
     # Reviewing
 
@@ -245,6 +257,7 @@ class DocumentService:
         user_id: str,
     ) -> DocumentDetailsView:
         with self._reviewing(project_id, document_id):
+            self._require_room(document_id)
             existing = self._requirements(document_id)
             self._session.add(
                 DocumentRequirement(
@@ -277,6 +290,9 @@ class DocumentService:
                     "requirement_not_found", "This requirement does not exist."
                 )
             is_decided = decision is not RequirementDecision.PENDING
+            confirmed = RequirementDecision.CONFIRMED
+            if decision is confirmed and requirement.decision is not confirmed:
+                self._require_room(document_id)
             requirement.decision = decision
             requirement.decided_by = user_id if is_decided else None
             requirement.decided_at = utc_now() if is_decided else None
@@ -287,7 +303,7 @@ class DocumentService:
     ) -> DocumentDetailsView:
         """Allow confirmed requirements to be used, and lock this version."""
         with self._reviewing(project_id, document_id) as view:
-            decisions = {r.decision for r in self._requirements(document_id)}
+            decisions = [r.decision for r in self._requirements(document_id)]
             if RequirementDecision.PENDING in decisions:
                 raise ConflictError(
                     "undecided_requirements", "Decide on every requirement first."
@@ -295,6 +311,13 @@ class DocumentService:
             if RequirementDecision.CONFIRMED not in decisions:
                 raise ConflictError(
                     "no_confirmed_requirements", "Confirm at least one requirement first."
+                )
+            # Possible in documents from before there was a limit.
+            count = decisions.count(RequirementDecision.CONFIRMED)
+            if count > MAX_CONFIRMED_REQUIREMENTS:
+                raise ConflictError(
+                    "too_many_requirements",
+                    f"{_LIMIT} Reject {count - MAX_CONFIRMED_REQUIREMENTS} first.",
                 )
             view.document.status = DocumentStatus.PROCESSED
             view.document.verified_by = user_id
@@ -371,8 +394,9 @@ class DocumentService:
 
     # Helpers
 
-    def _queue_processing(self, document_id: uuid.UUID) -> None:
-        self._jobs.add(self._session, PROCESS_DOCUMENT, {"document_id": str(document_id)})
+    def _queue_processing(self, document_id: uuid.UUID, user_id: str) -> None:
+        payload = {"document_id": str(document_id)}
+        self._jobs.add(self._session, PROCESS_DOCUMENT, payload, user_id=user_id)
 
     def _requirements(self, document_id: uuid.UUID) -> Sequence[DocumentRequirement]:
         return self._session.scalars(
@@ -380,6 +404,19 @@ class DocumentService:
             .where(DocumentRequirement.document_id == document_id)
             .order_by(DocumentRequirement.position)
         ).all()
+
+    def _require_room(self, document_id: uuid.UUID) -> None:
+        """For one more. Only while the document is locked by ``_reviewing``."""
+        count = self._session.scalar(
+            select(func.count())
+            .select_from(DocumentRequirement)
+            .where(
+                DocumentRequirement.document_id == document_id,
+                DocumentRequirement.decision == RequirementDecision.CONFIRMED,
+            )
+        )
+        if count >= MAX_CONFIRMED_REQUIREMENTS:
+            raise ConflictError("too_many_requirements", f"{_LIMIT} Reject one first.")
 
     def _saving(self):
         return transaction(
@@ -471,4 +508,25 @@ def register_document_jobs(
         document_id = uuid.UUID(payload["document_id"])
         service(session).mark_failed(document_id, failure.message)
 
-    jobs.register(PROCESS_DOCUMENT, JobKind(run, on_failure))
+    jobs.register(PROCESS_DOCUMENT, JobKind(run, on_failure, lane="files"))
+
+    def delete_file(session: Session, payload: dict) -> None:
+        key = payload["storage_key"]
+        query = select(ProjectFile.id).where(ProjectFile.storage_key == key)
+        file_id = session.scalar(query)
+        session.rollback()  # no transaction is open during the work
+        if file_id:  # only if an old copy of the database was restored
+            logger.error("Original kept, because it is in use file=%s", file_id)
+            return
+
+        def discard() -> None:
+            with suppress(FileNotFoundError):  # deleted already
+                storage.discard(key)
+
+        discard_patiently(discard)
+
+    def on_file_failure(session: Session, payload: dict, failure: JobFailure) -> None:
+        # The daily cleanup tries again. The key consists of IDs.
+        logger.error("Original not deleted key=%s", payload["storage_key"])
+
+    jobs.register(DELETE_DOCUMENT_FILE, JobKind(delete_file, on_file_failure))

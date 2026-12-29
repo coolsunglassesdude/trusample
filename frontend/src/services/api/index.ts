@@ -83,11 +83,18 @@ export function createApiServices(baseUrl: string): Services {
     auth: {
       available: true,
       signIn: ({ email, password }) => request("POST", "/auth/sign-in", { email, password }),
-      signUp: ({ name, email, password }) =>
-        request("POST", "/auth/sign-up", { name, email, password }),
+      signUp: ({ name, email, password, termsVersion }) =>
+        request("POST", "/auth/sign-up", { name, email, password, termsVersion }),
       signOut: () => request("POST", "/auth/sign-out"),
       requestPasswordReset: (email) => request("POST", "/auth/request-password-reset", { email }),
       resendVerification: (email) => request("POST", "/auth/resend-verification", { email }),
+      confirmEmail: ({ token, password }) =>
+        request("POST", "/auth/confirm-email", { token, password }),
+      resetPassword: ({ token, password }) =>
+        request("POST", "/auth/reset-password", { token, password }),
+      getAccount: () => request("GET", "/auth/account"),
+      deleteAccount: ({ password, ownProjects, sharedProjects }) =>
+        request("POST", "/auth/delete-account", { password, ownProjects, sharedProjects }),
     },
     dashboard: { getOverview: () => request("GET", "/dashboard") },
     projects: {
@@ -174,6 +181,9 @@ export function createApiServices(baseUrl: string): Services {
         request("PUT", `${project(projectId)}/findings/${part(id)}/review`, { status }),
     },
     explanations: {
+      getConsent: () => request("GET", "/ai-consent"),
+      giveConsent: (version) => request("PUT", "/ai-consent", { version }),
+      withdrawConsent: () => request("DELETE", "/ai-consent"),
       get: (projectId, runId) => request("GET", `${run(projectId, runId)}/explanations`),
       generate: (projectId, runId, findingIds) =>
         request("POST", `${run(projectId, runId)}/explanations`, { findingIds }),

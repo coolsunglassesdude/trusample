@@ -468,6 +468,7 @@ class DatasetVersion(Base):
     status: Mapped[DatasetStatus] = mapped_column(
         _string_enum(DatasetStatus), default=DatasetStatus.PROCESSING
     )
+    # Also set if a dataset was read, but its rows could not be prepared again.
     failure_reason: Mapped[str | None] = mapped_column(Text)
     # The table that was found. Mappings and validation runs refer to that record.
     table_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -559,6 +560,7 @@ class Dataset(Base):
     """
 
     __tablename__ = "datasets"
+    __table_args__ = (Index("uq_datasets_rows_key", "rows_key", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -574,6 +576,9 @@ class Dataset(Base):
     )
     # Structure and counts only; never the data itself.
     inspection: Mapped[dict] = mapped_column(JSON)
+    # The prepared copy of the rows, see ``app/dataset/rows.py``. None until it is made.
+    rows_key: Mapped[str | None] = mapped_column(String(255))
+    rows_bytes: Mapped[int | None] = mapped_column(BigInteger)
     created_by: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
@@ -807,7 +812,7 @@ class RunFinding(Base):
     rows: Mapped[list] = mapped_column(JSON)  # all of them, numbered as in the file
     evidence: Mapped[list] = mapped_column(JSON)  # pairs of a label and a value
     requirement_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("document_requirements.id")
+        ForeignKey("document_requirements.id"), index=True
     )
 
 
@@ -840,7 +845,8 @@ class ExplanationRequest(Base):
     finding_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("run_findings.id"), primary_key=True
     )
-    # The findings requested together, which one job explains.
+    # The findings requested together. It is replaced right before a finding is sent to
+    # Claude, so that it is never sent again. See ``app/explanation/findings.py``.
     batch_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
     status: Mapped[ExplanationStatus] = mapped_column(_string_enum(ExplanationStatus))
     failure_reason: Mapped[str | None] = mapped_column(Text)
@@ -898,6 +904,32 @@ class Account(Base):
         DateTime(timezone=True), default=utc_now
     )
     last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Which terms were accepted at sign-up. None for accounts from before there were any.
+    terms_version: Mapped[int | None]
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AiConsent(Base):
+    """Someone agreed to AI explanations. Kept when it ends, as long as the account."""
+
+    __tablename__ = "ai_consents"
+    __table_args__ = (
+        Index("ix_ai_consents_user_id", "user_id"),
+        Index(
+            "uq_ai_consents_current",
+            "user_id",
+            unique=True,
+            sqlite_where=text("ended_at IS NULL"),
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[str] = mapped_column(String(255))
+    version: Mapped[int]  # of the text that was agreed to
+    given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # When it was withdrawn, or replaced by consent to a newer text.
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AccountEmailKind(str, enum.Enum):
@@ -918,6 +950,8 @@ class AccountEmail(Base):
     # The account that a confirmation will create. None until a repeated one is sent.
     name: Mapped[str | None] = mapped_column(String(120))
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    terms_version: Mapped[int | None]
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # None until it is sent.
     token_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
@@ -1010,6 +1044,41 @@ class Report(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class UsageKind(str, enum.Enum):
+    UPLOAD = "upload"  # also a file that is read again
+    ANALYSIS = "analysis"  # a validation run or a report
+    EXPLANATION = "explanation"  # its amount is the number of findings
+
+
+class UsageEvent(Base):
+    """Something that is limited per hour or day. ``app/usage.py`` counts and deletes it.
+
+    It refers to no project, so that deleting one doesn't start the count again.
+    """
+
+    __tablename__ = "usage_events"
+    __table_args__ = (
+        Index("ix_usage_events_user_id", "user_id", "kind", "created_at"),
+        Index("ix_usage_events_created_at", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[UsageKind] = mapped_column(_string_enum(UsageKind))
+    amount: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class UsageLock(Base):
+    """Its only row is locked while usage is counted, so that nobody else counts then."""
+
+    __tablename__ = "usage_lock"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+
 class RetiredNumber(Base):
     """The highest number that a deleted run or report had. See ``numbers.py``."""
 
@@ -1063,12 +1132,17 @@ class Job(Base):
     """Work done outside a request. See ``app/jobs``."""
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_status", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_jobs_status", "status", "created_at"),
+        Index("ix_jobs_user_id", "user_id", "finished_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     kind: Mapped[str] = mapped_column(String(64))
     # Which records to work on. IDs only, never research content.
     payload: Mapped[dict] = mapped_column(JSON)
+    # Whose turn it takes. In each lane, one job of the same user runs at a time.
+    user_id: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[JobStatus] = mapped_column(
         _string_enum(JobStatus), default=JobStatus.QUEUED
     )

@@ -8,6 +8,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.accounts import cookies
+from app.accounts.deletion import AccountDeletionService
 from app.accounts.limits import Client, network_of
 from app.accounts.service import AccountService, account_of
 from app.checks.service import DatasetRunService
@@ -21,6 +22,7 @@ from app.dataset.service import DatasetService
 from app.dataset.variable_mapping import VariableMappingService
 from app.dataset.versions import DatasetVersionService
 from app.documents.service import DocumentService
+from app.explanation.consent import ConsentService
 from app.explanation.findings import FindingExplanationService
 from app.explanation.service import ExplanationService
 from app.ingestion.service import IngestionService
@@ -33,6 +35,7 @@ from app.project_brain.overview import OverviewService
 from app.project_brain.projects import ProjectService
 from app.project_brain.research import ResearchService
 from app.reports.service import ReportService
+from app.usage import UsageLimits
 from app.validation.service import ValidationService
 from app.workspace.service import WorkspaceService
 
@@ -85,6 +88,12 @@ def _signed_in_user_id(request: Request, settings: Settings) -> str:
 
 
 CurrentUserId = Annotated[str, Depends(get_current_user_id)]
+
+
+def limit_reads(request: Request, user_id: CurrentUserId) -> Iterator[None]:
+    """For the routes that answer with rows of a dataset."""
+    with request.app.state.reads.one_more(user_id):
+        yield
 
 
 def allow_accounts(request: Request, settings: SettingsDep) -> None:
@@ -143,6 +152,13 @@ def require_own_project(
     return project_id
 
 
+def get_usage_limits(settings: SettingsDep, session: SessionDep) -> UsageLimits:
+    return UsageLimits(session, settings)
+
+
+UsageDep = Annotated[UsageLimits, Depends(get_usage_limits)]
+
+
 def get_ingestion_service(
     request: Request, settings: SettingsDep, session: SessionDep
 ) -> IngestionService:
@@ -151,14 +167,23 @@ def get_ingestion_service(
     )
 
 
-def get_project_service(session: SessionDep) -> ProjectService:
-    return ProjectService(session)
+def get_project_service(
+    settings: SettingsDep, session: SessionDep, usage: UsageDep
+) -> ProjectService:
+    needs_account = settings.auth_mode == "accounts"
+    return ProjectService(session, usage, needs_account=needs_account)
 
 
 def get_project_deletion_service(
     request: Request, session: SessionDep
 ) -> ProjectDeletionService:
     return ProjectDeletionService(session, request.app.state.jobs)
+
+
+def get_account_deletion_service(
+    session: SessionDep, projects: "ProjectDeletionDep"
+) -> AccountDeletionService:
+    return AccountDeletionService(session, projects)
 
 
 def get_experiment_service(session: SessionDep) -> ExperimentService:
@@ -258,10 +283,18 @@ def get_dataset_run_service(
     versions: DatasetVersionDep,
     mappings: VariableMappingDep,
     research_sets: ResearchSetDep,
+    usage: UsageDep,
 ) -> DatasetRunService:
     return DatasetRunService(
-        session, versions, mappings, research_sets, request.app.state.jobs
+        session, versions, mappings, research_sets, request.app.state.jobs, usage
     )
+
+
+def get_consent_service(settings: SettingsDep, session: SessionDep) -> ConsentService:
+    return ConsentService(session, needs_account=settings.auth_mode == "accounts")
+
+
+ConsentDep = Annotated[ConsentService, Depends(get_consent_service)]
 
 
 def get_finding_explanation_service(
@@ -269,10 +302,12 @@ def get_finding_explanation_service(
     session: SessionDep,
     runs: Annotated[DatasetRunService, Depends(get_dataset_run_service)],
     research_sets: ResearchSetDep,
+    usage: UsageDep,
+    consents: ConsentDep,
 ) -> FindingExplanationService:
     state = request.app.state
     return FindingExplanationService(
-        session, runs, research_sets, state.jobs, state.claude
+        session, runs, research_sets, state.jobs, state.claude, usage, consents
     )
 
 
@@ -284,10 +319,11 @@ def get_report_service(
     explanations: Annotated[
         FindingExplanationService, Depends(get_finding_explanation_service)
     ],
+    usage: UsageDep,
 ) -> ReportService:
     state = request.app.state
     return ReportService(
-        session, state.storage, versions, runs, explanations, state.jobs
+        session, state.storage, versions, runs, explanations, state.jobs, usage
     )
 
 
@@ -308,6 +344,9 @@ IngestionDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 ProjectDep = Annotated[ProjectService, Depends(get_project_service)]
 ProjectDeletionDep = Annotated[
     ProjectDeletionService, Depends(get_project_deletion_service)
+]
+AccountDeletionDep = Annotated[
+    AccountDeletionService, Depends(get_account_deletion_service)
 ]
 ExperimentDep = Annotated[ExperimentService, Depends(get_experiment_service)]
 MethodologyDep = Annotated[MethodologyService, Depends(get_methodology_service)]

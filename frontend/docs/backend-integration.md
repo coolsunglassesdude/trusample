@@ -31,23 +31,24 @@ belongs to another project must fail with `not_found`.
 | List and read documents | `documents.list`, `documents.get` | Details include extracted requirements |
 | Upload a document | `documents.upload` | Reports progress; processing continues after it resolves |
 | Reprocess or delete a document | `documents.reprocess`, `documents.remove` | Keep earlier decisions; refuse to delete documents that runs refer to |
-| Review methodology | `documents.addRequirement`, `documents.decideRequirement`, `documents.verify` | Verifying locks that version |
+| Review methodology | `documents.addRequirement`, `documents.decideRequirement`, `documents.verify` | Up to 200 confirmed requirements for each document. Verifying locks that version |
 | List dataset versions | `datasets.list` | Every version, not only the latest |
 | Register a dataset | `datasets.register` | New dataset or new version; never overwrites |
 | Download an original file | `documents.downloadOriginal`, `datasets.downloadOriginal` | Must return the exact bytes uploaded |
 | List activity | `activity.list` | Paged, filtered by project and type |
 | Inspect a dataset version | `datasets.getOverview` | Summary, preview, column profiles, mappings, log, Research Set, readiness |
-| Page through the working copy | `datasets.listRows` | Read-only, in file order |
+| Page through the working copy | `datasets.listRows` | Read-only, in file order. Texts of more than 500 characters are cut and end with "…" |
 | Map columns to methodology variables | `datasets.setMapping`, `datasets.confirmSuggestedMappings` | Log every decision; return the updated overview |
 | Prepare the Research Set | `datasets.prepareResearchSet` | Passages with document, version, page and retrieval details |
 | Validation settings | `validation.getSetup` | Applicable methodology, covered requirements, and why an engine cannot run |
 | Start a run | `validation.start` | Save the run before returning; record versions, checks and mappings |
 | Follow and list runs | `validation.getRun`, `validation.listRuns` | Status and finding counts per check while running |
 | Read findings | `validation.getResults` | Severity, evidence, rule, affected rows and the verified requirement |
-| Show affected rows | `validation.getAffectedRows` | Row numbers and unchanged values from the working copy |
+| Show affected rows | `validation.getAffectedRows` | The first 200 rows, with their numbers and values from the working copy. The finding lists every row number |
 | Record a review status | `validation.setReviewStatus` | Stored apart from the finding, which must never change |
 | Read explanations | `explanations.get` | Read-only. Must never start a request to Claude |
-| Generate, retry or regenerate | `explanations.generate` | Only on the researcher's click; every success is a new version |
+| Consent to AI explanations | `explanations.getConsent`, `giveConsent`, `withdrawConsent` | See "Privacy, terms and AI consent" below |
+| Generate, retry or regenerate | `explanations.generate` | Refuse without consent. Only on the researcher's click; every success is a new version. If a usage limit has no room for all findings, explain those that fit and count the others in `leftOut` |
 | Give feedback | `explanations.giveFeedback` | Attached to one explanation version |
 | List and read reports | `reports.list`, `reports.get` | Every version; details carry the summary and preview content |
 | Generate a report | `reports.generate` | Save the exact dataset, methodology and run; a repeat is a new version. Refuse AI report types without explanations |
@@ -98,8 +99,12 @@ should also check that the content matches the extension, which the frontend doe
 - The app screens open without a session, but show "Sign in to continue" with a link instead of data.
   The backend checks every request, so nothing depends on the screens.
 - "Sign Out" in the header ends the session and loads `/sign-in` afresh, so no data stays on screen.
-- Links in emails open two pages of the backend, which confirm an address or set a new password.
-  They need no screens here.
+- `/account` shows the name and address, and deletes the account after asking for the password. It
+  sends back the numbers of projects it showed. If they have changed, nothing is deleted, and the
+  dialog shows the new ones. Afterwards the landing page is loaded afresh.
+- Links in emails open `/verify-email` and `/reset-password`, with a key behind "#". Both ask for a
+  password, so opening a link alone changes nothing. The key is removed from the address at once.
+- Without a key, `/verify-email` requests a new link and `/reset-password` leads to one.
 - Both sides ask for at least 8 characters in a password.
 
 When a session ends while a screen is open, saving fails with "Sign-in is required." and no link.
@@ -107,6 +112,24 @@ Loading the page again shows it.
 
 `available` in `AuthService` is `true` for the backend, so the notice that accounts do not work is
 not shown.
+
+## Privacy, terms and AI consent
+
+- `/privacy` and `/terms` are in `src/components/legal`. What only the operator knows, such as the
+  legal name and the contact address, is in `operator.ts`. Both pages leave out what is missing
+  there, and stay out of search engines until nothing is.
+- The texts describe what the code does. Change them together with what is stored, sent or deleted.
+- Signing up requires confirming the minimum age and accepting the terms, with one checkbox. The
+  terms contain the age too, so only their version is sent. The backend records it and refuses any
+  other than its own, so `TERMS_VERSION` in `terms-of-service.tsx` and in
+  `backend/app/accounts/service.py` must match. People with an account are not asked again when it
+  changes.
+- Before the first explanation, `ai-consent-dialog.tsx` shows what is sent to Anthropic and asks for
+  consent. The backend records it and refuses requests without it, so the dialog protects nothing on
+  its own. `AI_DISCLOSURE_VERSION` in `ai-disclosure.tsx` and `CONSENT_VERSION` in
+  `backend/app/explanation/consent.py` must match. Everyone is asked again when they change.
+- The Account page shows the consent and withdraws it.
+- The demo sends nothing to anyone, so its `getConsent` returns null and nobody is asked.
 
 ## Demo Mode
 
@@ -131,9 +154,9 @@ kept in the tab, so that check belongs in the browser.
 
 ## Landing page
 
-The landing page describes the intended product, including parts that do not exist yet. Documentation,
-Support, Privacy Policy and Terms of Service in `src/components/landing/landing-footer.tsx` show as
-"Coming soon" until they have an `href`.
+The landing page describes the intended product, including parts that do not exist yet. Documentation
+and Support in `src/components/landing/landing-footer.tsx` show as "Coming soon" until they have an
+`href`.
 
 ## Decided
 
@@ -156,7 +179,7 @@ The blueprint leaves these open. Each has a working assumption in the frontend.
 | How is an experiment created? | "Add Experiment" on the project workspace |
 | When does Project Brain need review? | Any document failed processing or has unverified requirements |
 | What happens when a file with the same name is uploaded again? | Same category and experiment: a new document version. Datasets: the researcher chooses |
-| Can a researcher add requirements by hand? | Yes, while the document awaits review |
+| Can a researcher add requirements by hand? | Yes, while the document awaits review, up to 200 confirmed ones |
 | Can verified methodology change? | No. Upload a new version |
 | How are workbooks with several sheets represented? | Open in the blueprint. One workbook is one dataset for now |
 | Which rules decide a mapping status? | Same name, ignoring case, separators and units: Suggested. One shared word: Needs review |

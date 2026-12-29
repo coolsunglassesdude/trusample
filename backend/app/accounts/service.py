@@ -13,12 +13,10 @@ import hashlib
 import logging
 import secrets
 import uuid
-from collections.abc import Collection, Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.accounts import limits
@@ -28,7 +26,6 @@ from app.accounts.passwords import NO_PASSWORD, hash_password, is_password
 from app.config import Settings
 from app.database.models import (
     Account,
-    AccountAttempt,
     AccountDevice,
     AccountEmail,
     AccountEmailKind,
@@ -43,6 +40,8 @@ from app.project_brain.transactions import transaction
 logger = logging.getLogger(__name__)
 
 SEND_EMAIL = "send_account_email"
+# The frontend's terms-of-service.tsx. Increase both numbers when the terms change.
+TERMS_VERSION = 2
 # How long a sign-up can still be confirmed with a new link.
 _PENDING = timedelta(days=7)
 DEVICE_DAYS = 180
@@ -68,9 +67,23 @@ class AccountService:
 
     # Signing up
 
-    def sign_up(self, *, name: str, email: str, password: str, client: Client) -> None:
+    def sign_up(
+        self,
+        *,
+        name: str,
+        email: str,
+        password: str,
+        terms_version: int,
+        client: Client,
+    ) -> None:
+        """``terms_version`` is the one that the person has accepted."""
+        if terms_version != TERMS_VERSION:
+            raise ConflictError(
+                "terms_outdated",
+                "The terms have changed. Reload the page and read them again.",
+            )
         attempts = self._count_email(email, client)
-        with self._uncounted_if_busy(attempts):
+        with limits.uncounted_if_busy(self._session, attempts):
             password_hash = hash_password(password)
         with self._saving():
             if find_account(self._session, email):
@@ -81,6 +94,8 @@ class AccountService:
                     email,
                     name=name,
                     password_hash=password_hash,
+                    terms_version=terms_version,
+                    terms_accepted_at=utc_now(),
                 )
 
     def resend_confirmation(self, *, email: str, client: Client) -> None:
@@ -96,10 +111,12 @@ class AccountService:
             email=link.email,
             name=link.name,
             password_hash=link.password_hash,
+            terms_version=link.terms_version,
+            terms_accepted_at=link.terms_accepted_at,
         )
         limited = limits.confirmation_limits(token, client.address)
         attempts = limits.record(self._session, limited, limits.SIGN_IN)
-        with self._uncounted_if_busy(attempts):
+        with limits.uncounted_if_busy(self._session, attempts):
             is_own = is_password(password, account.password_hash)
         if not is_own:
             raise InvalidError(
@@ -116,7 +133,7 @@ class AccountService:
                 raise ConflictError(code, message)
             self._session.add(account)
             self._delete_emails(AccountEmailKind.CONFIRM, account.email)
-            self._forget_attempts(attempts[:-1])
+            limits.forget(self._session, attempts[:-1])
         logger.info("Account created id=%s", account.id)
 
     # Sessions
@@ -124,11 +141,13 @@ class AccountService:
     def sign_in(self, *, email: str, password: str, client: Client) -> SignedIn:
         attempts, limited = self._count_sign_in(email, client)
         account = find_account(self._session, email)
+        # Kept apart, because the account may be deleted during the work.
+        account_id = account.id if account else None
         stored = account.password_hash if account else NO_PASSWORD
         self._session.rollback()  # no transaction is open during the work
-        with self._uncounted_if_busy(attempts):
+        with limits.uncounted_if_busy(self._session, attempts):
             is_right = is_password(password, stored)
-        if not is_right or account is None:
+        if not is_right or account_id is None:
             # The same for a sign-up that is not confirmed. Anyone can sign up with any
             # address, so a different answer would tell whether it has an account.
             raise _credentials_error()
@@ -139,30 +158,26 @@ class AccountService:
             # Fails if the password was changed since it was checked.
             is_current = self._session.execute(
                 update(Account)
-                .where(Account.id == account.id, Account.password_hash == stored)
+                .where(Account.id == account_id, Account.password_hash == stored)
                 .values(last_sign_in_at=now)
                 .execution_options(synchronize_session=False)
             ).rowcount
             if not is_current:
                 raise _credentials_error()
-            self._session.execute(
-                delete(AccountSession)
-                .where(AccountSession.expires_at <= now)
-                .execution_options(synchronize_session=False)
-            )
+            delete_expired(self._session, AccountSession)
             self._session.add(
                 AccountSession(
                     token_hash=hash_token(token),
-                    account_id=account.id,
+                    account_id=account_id,
                     created_at=now,
                     expires_at=now + timedelta(days=self._settings.session_days),
                 )
             )
             # Only failures count, except for the last limit.
-            self._forget_attempts(attempts[:-1], keys=[limited[0].key])
+            limits.forget(self._session, attempts[:-1], keys=[limited[0].key])
             is_known = self._device_of(email, client) is not None
-            device = None if is_known else self._add_device(account.id)
-        logger.info("Signed in account=%s", account.id)
+            device = None if is_known else self._add_device(account_id)
+        logger.info("Signed in account=%s", account_id)
         return SignedIn(token, device)
 
     def sign_out(self, token: str) -> None:
@@ -198,6 +213,8 @@ class AccountService:
             ):
                 raise _link_error()
             account = find_account(self._session, email)
+            if account is None:  # deleted just now
+                raise _link_error()
             account.password_hash = password_hash
             self._session.flush()
             self._delete_emails(AccountEmailKind.RESET, email)
@@ -235,7 +252,7 @@ class AccountService:
             delete(AccountDevice)
             .where(
                 or_(
-                    AccountDevice.expires_at <= utc_now(),
+                    _has_expired(AccountDevice),
                     AccountDevice.token_hash.in_(known[_MAX_DEVICES - 1 :]),
                 )
             )
@@ -260,24 +277,6 @@ class AccountService:
         )
         return limits.record(self._session, limited, limits.SIGN_IN), limited
 
-    def _forget_attempts(
-        self, ids: Collection[uuid.UUID], keys: Collection[str] = ()
-    ) -> None:
-        self._session.execute(
-            delete(AccountAttempt).where(
-                or_(AccountAttempt.id.in_(ids), AccountAttempt.key.in_(keys))
-            )
-        )
-
-    @contextmanager
-    def _uncounted_if_busy(self, attempts: Collection[uuid.UUID]) -> Iterator[None]:
-        try:
-            yield
-        except NotAvailableError:
-            with self._saving():
-                self._forget_attempts(attempts)
-            raise
-
     def _count_email(self, email: str, client: Client) -> list[uuid.UUID]:
         if self._settings.email_mode == "disabled":
             raise NotAvailableError(
@@ -295,12 +294,7 @@ class AccountService:
         Whether there is anything to send is decided then too. Otherwise the time that a
         request takes would tell whether the address has an account.
         """
-        self._session.execute(
-            delete(AccountEmail)
-            .where(AccountEmail.created_at < utc_now() - _PENDING)
-            # SQLite's times have no zone, so Python can't compare loaded records.
-            .execution_options(synchronize_session=False)
-        )
+        delete_expired(self._session, AccountEmail)
         record = AccountEmail(id=uuid.uuid4(), kind=kind, email=email, **values)
         self._session.add(record)
         self._jobs.add(self._session, SEND_EMAIL, {"email_id": str(record.id)})
@@ -328,6 +322,44 @@ class AccountService:
         return transaction(
             self._session, "edit_conflict", "Something changed meanwhile. Try again."
         )
+
+
+def _has_expired(
+    table: type[AccountEmail | AccountSession | AccountDevice],
+) -> ColumnElement[bool]:
+    if table is AccountEmail:  # later than its link, because a new one can be sent
+        return AccountEmail.created_at < utc_now() - _PENDING
+    return table.expires_at <= utc_now()
+
+
+def delete_expired(
+    session: Session, table: type[AccountEmail | AccountSession | AccountDevice]
+) -> int:
+    """Delete what can't be used any more, without committing. Return how many."""
+    return session.execute(
+        delete(table)
+        .where(_has_expired(table))
+        # SQLite's times have no zone, so Python can't compare loaded records.
+        .execution_options(synchronize_session=False)
+    ).rowcount
+
+
+def lock_account(
+    session: Session, account_id: uuid.UUID, *where: ColumnElement[bool]
+) -> bool:
+    """Keep an account from being deleted until the transaction ends.
+
+    Return False if there is none. A no-op UPDATE also locks on SQLite, where it makes
+    every other change wait, unlike SELECT ... FOR UPDATE.
+    """
+    return bool(
+        session.execute(
+            update(Account)
+            .where(Account.id == account_id, *where)
+            .values(name=Account.name)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+    )
 
 
 def find_account(session: Session, email: str) -> Account | None:

@@ -89,7 +89,7 @@ export function ExplanationView({
           <EmptyState
             icon={Sparkles}
             title="Not explained yet"
-            description="Claude is only asked when you choose to. It sees this finding, its evidence and related passages from the Research Set."
+            description="Claude is only asked when you choose to. It sees this finding with its evidence, the project and experiment names, the confirmed requirements and related passages from the Research Set."
             action={
               <Button disabled={busy} onClick={generate}>
                 Explain this finding

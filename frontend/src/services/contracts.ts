@@ -22,6 +22,7 @@ import type {
   ReportDetails,
   ReportSummary,
   ReportType,
+  RequestedExplanations,
   RequirementDecision,
   RequirementInput,
   ResearchDocument,
@@ -61,17 +62,40 @@ export interface Credentials {
 
 export interface Registration extends Credentials {
   name: string;
+  /** The version of the terms that was shown and accepted. */
+  termsVersion: number;
+}
+
+/** What the pages behind emailed links send. */
+export interface LinkPassword {
+  /** The key from the link. It works once and expires. */
+  token: string;
+  password: string;
+}
+
+export interface AccountDetails {
+  name: string;
+  email: string;
+  /** Projects that only this person can open. They are deleted with the account. */
+  ownProjects: number;
+  /** Projects that others can open too. They stay when the account is deleted. */
+  sharedProjects: number;
+}
+
+/** The numbers are those that were shown, so that nothing else is deleted. */
+export interface AccountDeletion extends Pick<AccountDetails, "ownProjects" | "sharedProjects"> {
+  password: string;
 }
 
 /**
  * Accounts. Each call resolves only after the backend confirms it. The session is a cookie that
- * scripts cannot read, and emailed links open pages of the backend.
+ * scripts cannot read.
  */
 export interface AuthService {
   /** False while no backend handles accounts. The screens then say so up front. */
   readonly available: boolean;
   signIn(credentials: Credentials): Promise<void>;
-  /** Creates the account and sends the verification email. */
+  /** Sends the verification email. The account exists once its link is confirmed. */
   signUp(registration: Registration): Promise<void>;
   /** Ends the session of this browser. Succeeds when there is none. */
   signOut(): Promise<void>;
@@ -79,6 +103,14 @@ export interface AuthService {
   requestPasswordReset(email: string): Promise<void>;
   /** Must not reveal whether the address has an account. */
   resendVerification(email: string): Promise<void>;
+  /** Takes the password from the sign-up too, because anyone can sign up with any address. */
+  confirmEmail(confirmation: LinkPassword): Promise<void>;
+  /** Sets the new password and signs out everywhere. */
+  resetPassword(reset: LinkPassword): Promise<void>;
+  /** The account that is signed in. */
+  getAccount(): Promise<AccountDetails>;
+  /** Deletes everything or nothing. Fails when the password is wrong or the numbers changed. */
+  deleteAccount(deletion: AccountDeletion): Promise<void>;
 }
 
 export interface DashboardOverview {
@@ -147,11 +179,13 @@ export interface DocumentService {
   /** Must refuse documents that validation runs refer to. */
   remove(projectId: string, documentId: string): Promise<void>;
   downloadOriginal(projectId: string, documentId: string): Promise<FileDownload>;
+  /** A document can have up to 200 confirmed requirements. Must refuse any more. */
   addRequirement(
     projectId: string,
     documentId: string,
     input: RequirementInput,
   ): Promise<DocumentDetails>;
+  /** The same limit applies to confirming. */
   decideRequirement(
     projectId: string,
     documentId: string,
@@ -188,7 +222,7 @@ export interface DatasetService {
   register(input: DatasetUpload, onProgress: ProgressListener): Promise<DatasetVersionRef>;
   downloadOriginal(projectId: string, datasetId: string, version: number): Promise<FileDownload>;
   getOverview(selection: DatasetSelection): Promise<DatasetOverview>;
-  /** Rows of the working copy, in file order. */
+  /** Rows of the working copy, in file order. Texts of more than 500 characters are cut. */
   listRows(
     projectId: string,
     datasetId: string,
@@ -219,7 +253,7 @@ export interface ValidationService {
   /** Newest first, including runs still in progress. */
   listRuns(projectId: string): Promise<ValidationRunSummary[]>;
   getResults(projectId: string, runId: string): Promise<RunResults>;
-  /** The working copy rows a finding refers to, unchanged. */
+  /** The first 200 working copy rows a finding refers to. `Finding.rows` has every number. */
   getAffectedRows(projectId: string, findingId: string): Promise<AffectedRows>;
   /** Records the researcher's status. The finding itself must stay as Python wrote it. */
   setReviewStatus(
@@ -229,14 +263,32 @@ export interface ValidationService {
   ): Promise<RunResults>;
 }
 
+export interface AiConsent {
+  /** The version of the information that explanations need consent to now. */
+  version: number;
+  /** Null when this person has not agreed to that version. */
+  givenAt: string | null;
+}
+
 export interface ExplanationService {
+  /** Null when no consent is needed, because nothing is sent to anyone. */
+  getConsent(): Promise<AiConsent | null>;
+  /** Fails when `version` is not the current one, because something else was shown then. */
+  giveConsent(version: number): Promise<AiConsent | null>;
+  withdrawConsent(): Promise<AiConsent | null>;
   /** Only reads. Opening a run must never ask Claude for anything. */
   get(projectId: string, runId: string): Promise<RunExplanations>;
   /**
    * Asks Claude to explain these findings and returns while it is still working. Call it only
    * when the researcher asks. Findings that already have an explanation get a new version.
+   * If the usage limit has no room for all of them, only as many as fit are explained.
+   * The backend must refuse this without the person's consent.
    */
-  generate(projectId: string, runId: string, findingIds: string[]): Promise<RunExplanations>;
+  generate(
+    projectId: string,
+    runId: string,
+    findingIds: string[],
+  ): Promise<RequestedExplanations>;
   /** Attached to one version. Changes neither the explanation nor the finding. */
   giveFeedback(
     projectId: string,

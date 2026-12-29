@@ -1,10 +1,10 @@
 """The common ingestion pipeline used by every file source."""
 
 import hashlib
+import io
 import logging
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
 from typing import BinaryIO
 
 from app.config import Settings
@@ -12,10 +12,12 @@ from app.database.models import DocumentPassage, ProcessingStatus, ProjectFile
 from app.database.repositories import FileRepository
 from app.ingestion.errors import IngestionError, ParseError
 from app.ingestion.incoming import IncomingFile
+from app.ingestion.isolation import read_apart
 from app.ingestion.parsers import EXTRACTORS, PARSERS
 from app.ingestion.storage import OriginalStorage
 from app.ingestion.validation import validate
 from app.project_brain.errors import BrainError, InvalidError, NotFoundError
+from app.usage import UsageLimits
 
 # Log IDs, codes and exception types only: filenames, exception messages and
 # file content may all reveal sensitive research information.
@@ -29,6 +31,7 @@ class IngestionService:
         self._settings = settings
         self._storage = storage
         self._files = files
+        self._usage = UsageLimits(files.session, settings)
 
     def ingest(
         self, incoming: IncomingFile, *, project_id: uuid.UUID, uploaded_by: str
@@ -60,8 +63,11 @@ class IngestionService:
         """Validate, store and record one file, to be processed later.
 
         Files with the same ``lineage_key`` are versions of one another. ``also`` adds
-        records that must be saved together with this one.
+        records that must be saved together with this one. Raises LimitError if this person
+        may not upload it now.
         """
+        size = incoming.stream.seek(0, io.SEEK_END)
+        self._usage.check_upload(uploaded_by, size)  # before writing it to the disk
         file_type = validate(incoming, self._settings)
 
         file_id = uuid.uuid4()
@@ -77,9 +83,14 @@ class IngestionService:
                 "storage_error", "The file could not be stored.", server_fault=True
             ) from error
 
+        def add_together(record: ProjectFile) -> None:
+            if also:
+                also(record)
+            self._usage.add_upload(uploaded_by, stored.size_bytes)
+
         try:
             return self._files.add_as_next_version(
-                also=also,
+                also=add_together,
                 id=file_id,
                 project_id=project_id,
                 original_filename=incoming.filename,
@@ -94,7 +105,7 @@ class IngestionService:
                 processing_status=ProcessingStatus.UPLOADED,
                 uploaded_by=uploaded_by,
             )
-        except BrainError:  # refused by ``also``
+        except BrainError:  # refused by ``add_together``
             self._discard(storage_key, file_id)
             raise
         except Exception as error:
@@ -167,18 +178,15 @@ class IngestionService:
         """Read the original and save the result. Returns whether that worked."""
         try:
             with self._storage.open(record.storage_key) as original:
-                if extract := EXTRACTORS.get(record.file_type):
-                    document = extract(original, self._settings)
-                    summary = document.summary()
-                    passages = [asdict(passage) for passage in document.passages]
-                else:
-                    summary, passages = PARSERS[record.file_type](original), []
-            record.parse_summary = summary
+                content = read_apart(
+                    "content", original, self._settings, file_type=record.file_type
+                )
+            record.parse_summary = content["summary"]
             record.processing_status = ProcessingStatus.COMPLETED
             record.processing_error = record.processing_error_code = None
-            self._files.save_with_passages(record, passages)
+            self._files.save_with_passages(record, content["passages"])
             return True
-        except Exception as error:  # malformed input can raise almost anything
+        except Exception as error:
             logger.warning(
                 "Parsing failed file=%s error=%s", record.id, type(error).__name__
             )

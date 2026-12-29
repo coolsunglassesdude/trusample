@@ -49,13 +49,14 @@ export function PasswordField({
   value,
   onChange,
   error,
+  label = "Password",
   isNew = false,
-}: AuthFieldProps & { isNew?: boolean }) {
+}: AuthFieldProps & { label?: string; isNew?: boolean }) {
   const [visible, setVisible] = useState(false);
   const Icon = visible ? EyeOff : Eye;
   return (
     <Field
-      label="Password"
+      label={label}
       error={error}
       hint={isNew ? `At least ${MIN_PASSWORD_LENGTH} characters.` : undefined}
     >

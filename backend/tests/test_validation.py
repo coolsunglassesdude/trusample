@@ -521,7 +521,7 @@ def test_rerun_keeps_earlier_runs_and_the_original(check, lab):  # noqa: F811
     assert [run["id"] for run in runs["runs"]][:2] == [second["id"], first["id"]]
     assert runs["total"] == 3  # with the automatic one
 
-    [stored] = lab.env.stored_files()
+    [stored] = lab.env.originals()
     assert stored.read_bytes() == content.encode()
     [record] = lab.env.records()
     assert record.sha256 == hashlib.sha256(content.encode()).hexdigest()
@@ -551,7 +551,7 @@ def test_issue_order_totals_and_all_rows(check, lab):  # noqa: F811
 def test_failed_run_is_recorded_without_details(lab, monkeypatch, known):  # noqa: F811
     dataset_id = lab.register(GOOD.encode())
     if known:
-        [stored] = lab.env.stored_files()
+        [stored] = lab.env.originals()
         stored.chmod(0o600)  # this test's own temporary copy
         stored.unlink()
     else:

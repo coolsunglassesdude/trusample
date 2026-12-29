@@ -109,6 +109,9 @@ export function UploadArea({ label, kind, hint, folder, onFiles }: UploadAreaPro
         </p>
         <p id={hintId} className="mt-0.5 text-[13px] text-muted">
           {formats}, up to {MAX_FILE_MB} MB each.{hint && ` ${hint}`}
+          <span className="mt-1 block">
+            Leave out names, patient identifiers and other personal information.
+          </span>
         </p>
         <Button
           size="sm"

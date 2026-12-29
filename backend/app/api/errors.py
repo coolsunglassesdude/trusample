@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException
 from app.accounts.errors import AccountError
 from app.api.v1.errors import is_v1, v1_error, v1_validation_error
 from app.project_brain.errors import BrainError, ConflictError, NotFoundError
+from app.usage import LimitError
 
 
 async def handle_http_error(request: Request, error: HTTPException) -> Response:
@@ -23,7 +24,7 @@ async def handle_http_error(request: Request, error: HTTPException) -> Response:
 
 
 def handle_brain_error(request: Request, error: BrainError) -> Response:
-    if isinstance(error, AccountError):
+    if isinstance(error, (AccountError, LimitError)):
         status = error.status
     elif isinstance(error, NotFoundError):
         status = 404

@@ -18,6 +18,7 @@ from app.api.schemas import (
 from app.database.models import SourceType
 from app.ingestion.errors import IngestionError
 from app.integrations.local import from_browser_upload
+from app.usage import LimitError
 
 router = APIRouter(prefix="/api/projects/{project_id}", tags=["files"])
 
@@ -64,8 +65,9 @@ def upload_files(
                 incoming, project_id=project_id, uploaded_by=user_id
             )
             accepted.append(FileRecord.model_validate(record))
-        except IngestionError as error:
-            server_fault = server_fault or error.server_fault
+        except (IngestionError, LimitError) as error:
+            is_fault = isinstance(error, IngestionError) and error.server_fault
+            server_fault = server_fault or is_fault
             rejected.append(
                 RejectedFile(
                     index=index,

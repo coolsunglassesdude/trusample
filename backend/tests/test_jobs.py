@@ -40,9 +40,10 @@ class Jobs:
     def _rename(session, payload, name):
         session.get(Project, uuid.UUID(payload["project"])).name = name
 
-    def add(self):
+    def add(self, user_id=None):
         with self.sessions() as session:
-            job = self.queue.add(session, "rename", {"project": str(self.env.project_id)})
+            payload = {"project": str(self.env.project_id)}
+            job = self.queue.add(session, "rename", payload, user_id=user_id)
             session.commit()
         return job
 
@@ -71,6 +72,40 @@ class Jobs:
     def project_name(self):
         with self.sessions() as session:
             return session.get(Project, self.env.project_id).name
+
+
+    def do_together(self, threads, expected, work=lambda: None):
+        """Let two workers do all jobs, ``threads`` at the same time.
+
+        Every job waits until that many are running, so they overlap however slow the
+        computer is, and then ask for the next jobs at once. Returns who did each run.
+        """
+        runs = []
+        together = threading.Barrier(threads, timeout=20)
+
+        def wait_for_the_others():
+            runs.append(threading.current_thread())
+            work()
+            together.wait()  # raises, and so fails the job, if they don't come
+
+        def ended():
+            with self.sessions() as session:
+                statuses = set(session.scalars(select(Job.status)))
+            # More runs than jobs is a mistake that would leave some waiting forever.
+            return len(runs) > expected or statuses <= {
+                JobStatus.COMPLETED,
+                JobStatus.FAILED,
+            }
+
+        self.work = wait_for_the_others
+        workers = [self.worker(threads=threads, poll_seconds=0.01) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        wait_until(ended, seconds=60)
+        together.abort()
+        for worker in workers:
+            worker.stop()
+        return runs
 
 
 @pytest.fixture
@@ -170,31 +205,163 @@ def test_a_job_that_always_stops_the_server_is_given_up(jobs):
 def test_two_workers_never_share_a_job(jobs):
     for _ in range(20):
         jobs.add()
-    lock, active, most = threading.Lock(), [], []
+    # Each worker has four threads, so both the threads of one and the two workers compete.
+    runs = jobs.do_together(4, expected=20)
+    # All are completed, so 20 runs mean one for each.
+    assert len(runs) == 20
+    with jobs.sessions() as session:
+        jobs_now = session.execute(select(Job.status, Job.attempts)).all()
+    assert jobs_now == [(JobStatus.COMPLETED, 1)] * 20
+
+
+def test_each_lane_has_its_own_workers(jobs):
+    done = []
+    for lane in ("email", "files"):
+        kind = JobKind(lambda *_, lane=lane: done.append(lane), lambda *_: None, lane)
+        jobs.queue.register(lane, kind)
+    with jobs.sessions() as session:
+        for name in ("files", "email"):
+            jobs.queue.add(session, name, {})
+        session.commit()
+    jobs.add()
+    email = jobs.worker(lane="email")
+    assert (email.run_next(), email.run_next()) == (True, False)
+    assert (done, jobs.runs) == (["email"], 0)
+    general = jobs.worker(lane="general")
+    assert (general.run_next(), general.run_next()) == (True, False)
+    assert (done, jobs.runs) == (["email"], 1)
+    jobs.worker().run_next()  # without a lane, it does everything
+    assert done == ["email", "files"]
+
+
+def test_the_app_has_workers_for_every_kind_of_job(jobs):
+    lanes = {name: kind.lane for name, kind in jobs.queue.kinds.items()}
+    assert {n for n, lane in lanes.items() if lane == "email"} == {"send_account_email"}
+    assert {n for n, lane in lanes.items() if lane == "files"} == {
+        "process_document",
+        "process_dataset_version",
+    }
+    assert {n for n, lane in lanes.items() if lane == "explanations"} == {
+        "explain_findings"
+    }
+    with TestClient(jobs.env.app):
+        names = [t.name for t in threading.enumerate() if t.name.startswith("job-")]
+    assert sorted(names) == [
+        f"job-{lane}-{n}"
+        for lane in ("email", "explanations", "files", "general")
+        for n in (1, 2)
+    ]
+
+
+def add_to_lanes(jobs, *lanes):
+    """One job of Ana for each, which does nothing."""
+    for lane in lanes:
+        jobs.queue.register(lane, JobKind(lambda *_: None, lambda *_: None, lane))
+    with jobs.sessions() as session:
+        for lane in lanes:
+            jobs.queue.add(session, lane, {}, user_id="ana")
+        session.commit()
+
+
+def test_a_long_job_does_not_block_other_lanes_for_the_same_user(jobs):
+    jobs.add("ana")
+    jobs.add("ana")
+    lanes = ("email", "files", "explanations")
+    add_to_lanes(jobs, *lanes)
+    seen = []
 
     def work():
-        with lock:
-            active.append(1)
-            most.append(len(active))
-        time.sleep(0.02)
-        with lock:
-            active.pop()
+        if jobs.runs == 1:
+            seen.extend(jobs.worker(lane=lane).run_next() for lane in lanes)
+            seen.append(jobs.worker(lane="general").run_next())
 
     jobs.work = work
-    workers = [jobs.worker(threads=2, poll_seconds=0.01) for _ in range(2)]
-    for worker in workers:
-        worker.start()
+    jobs.worker(lane="general").run_next()
+    assert seen == [True, True, True, False]
 
-    def finished():
+
+def test_turns_are_counted_in_each_lane(jobs):
+    add_to_lanes(jobs, "files")
+    jobs.worker(lane="files").run_next()
+    anas, bens = jobs.add("ana"), jobs.add("ben")  # Ana had no turn in this lane yet
+    jobs.worker(lane="general").run_next()
+    assert jobs.get(anas).status is JobStatus.COMPLETED
+    assert jobs.get(bens).status is JobStatus.QUEUED
+
+
+def test_one_job_at_a_time_for_each_user(jobs):
+    first, second = jobs.add("ana"), jobs.add("ana")
+    bens = jobs.add("ben")
+    other = jobs.worker()  # as if it were another server
+    seen = []
+
+    def work():
+        if jobs.runs == 1:  # during Ana's first job
+            seen.append(other.run_next())  # Ben's
+            seen.append(other.run_next())  # only Ana's second is left
+            seen.append(jobs.get(bens).status)
+            seen.append(jobs.get(second).status)
+
+    jobs.work = work
+    worker = jobs.worker()
+    worker.run_next()
+    assert seen == [True, False, JobStatus.COMPLETED, JobStatus.QUEUED]
+    assert jobs.get(first).status is JobStatus.COMPLETED
+    assert worker.run_next() is True
+    assert jobs.get(second).status is JobStatus.COMPLETED
+
+
+def test_users_take_turns(jobs):
+    owners = {jobs.add(user): user for user in ["ana"] * 4 + ["ben"] * 2 + ["cem"]}
+    worker, order = jobs.worker(), []
+    while worker.run_next():
+        done = {job for job in owners if jobs.get(job).status is JobStatus.COMPLETED}
+        [new] = done - {job for job, _ in order}
+        order.append((new, owners[new]))
+    assert [user for _, user in order] == ["ana", "ben", "cem", "ana", "ben", "ana", "ana"]
+    # Everyone's own files keep their order.
+    anas = [job for job, user in order if user == "ana"]
+    assert anas == [job for job, user in owners.items() if user == "ana"]
+
+
+def test_a_failed_job_was_a_turn_too(jobs):
+    jobs.add("ana"), jobs.add("ana")
+    bens = jobs.add("ben")
+    jobs.work = raising(RuntimeError())
+    worker = jobs.worker()
+    worker.run_next(), worker.run_next()
+    assert jobs.get(bens).status is JobStatus.FAILED
+
+
+def test_an_interrupted_job_does_not_block_its_user(jobs):
+    interrupted, waiting = jobs.add("ana"), jobs.add("ana")
+    jobs.interrupt(interrupted)
+    worker = jobs.worker()
+    while worker.run_next():
+        pass
+    for job_id in (interrupted, waiting):
+        assert jobs.get(job_id).status is JobStatus.COMPLETED
+
+
+def test_many_workers_never_do_two_jobs_of_one_user(jobs):
+    for n in range(24):
+        jobs.add(f"user {n % 3}")
+    clashes = []
+
+    def work():
         with jobs.sessions() as session:
-            statuses = session.scalars(select(Job.status)).all()
-        return statuses.count(JobStatus.COMPLETED) == 20
+            running = session.scalars(
+                select(Job.user_id).where(Job.status == JobStatus.RUNNING)
+            ).all()
+        if len(running) != len(set(running)):
+            clashes.append(running)
 
-    wait_until(finished)
-    for worker in workers:
-        worker.stop()
-    assert jobs.runs == 20
-    assert max(most) > 1  # they did work at the same time
+    # One job of each of the three users at a time.
+    runs = jobs.do_together(3, expected=24, work=work)
+    assert clashes == []
+    assert len(runs) == 24
+    with jobs.sessions() as session:
+        assert set(session.scalars(select(Job.status))) == {JobStatus.COMPLETED}
 
 
 def test_a_long_job_keeps_its_lease(jobs):

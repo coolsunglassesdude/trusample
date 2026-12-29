@@ -4,9 +4,11 @@ import logging
 import secrets
 import smtplib
 import ssl
+import time
 import uuid
 from datetime import timedelta
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +20,8 @@ from app.jobs.queue import JobFailure, JobKind, JobQueue
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 20
+# Before the second and the third attempt.
+_RETRY_SECONDS = (1, 4)
 _VALID_FOR = {
     AccountEmailKind.CONFIRM: timedelta(hours=24),
     AccountEmailKind.RESET: timedelta(hours=1),
@@ -51,6 +55,7 @@ _TEXTS = {
         ),
     ),
 }
+# Of the frontend.
 _PAGES = {
     AccountEmailKind.CONFIRM: "verify-email",
     AccountEmailKind.RESET: "reset-password",
@@ -72,7 +77,7 @@ def send(session: Session, settings: Settings, email_id: uuid.UUID) -> None:
         record.token_hash = hash_token(token)
         record.expires_at = utc_now() + _VALID_FOR[record.kind]
         # Behind "#", which browsers do not send, so that no server logs it.
-        link = f"{settings.api_url}/account/{_PAGES[record.kind]}#{token}"
+        link = f"{settings.frontend_url}/{_PAGES[record.kind]}#{token}"
     recipient, kind = record.email, record.kind
     session.commit()
     subject, text = _TEXTS[kind]
@@ -95,19 +100,56 @@ def _is_wanted(session: Session, record: AccountEmail) -> bool:
         sign_up = find_sign_up(session, record.email)
         if sign_up is None:
             return False
-        record.name, record.password_hash = sign_up.name, sign_up.password_hash
+        for field in ("name", "password_hash", "terms_version", "terms_accepted_at"):
+            setattr(record, field, getattr(sign_up, field))
     return True
 
 
 def deliver(settings: Settings, recipient: str, subject: str, text: str) -> None:
-    if settings.email_mode == "log":  # only possible on this computer; see Settings
+    if settings.email_mode == "log":  # only in local development; see Settings
         logger.warning("Email to %s: %s\n%s", recipient, subject, text)
         return
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = settings.email_from
     message["To"] = recipient
+    message["Date"] = formatdate()
+    # Without a domain, it would hold the name of this computer.
+    sender = parseaddr(settings.email_from)[1]
+    message["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2])
     message.set_content(text)
+    started = time.monotonic()
+    for wait in (*_RETRY_SECONDS, None):
+        try:
+            return _send_by_smtp(settings, recipient, message)
+        except OSError as error:  # includes every error of smtplib
+            # Never the text of the error: it may hold the address.
+            logger.warning(
+                "Email not sent error=%s code=%s", type(error).__name__, _code_of(error)
+            )
+            # A server that takes long to fail must not hold up the other emails.
+            is_slow = time.monotonic() - started >= _TIMEOUT_SECONDS
+            if wait is None or is_slow or not _is_temporary(error):
+                raise
+        time.sleep(wait)
+
+
+def _code_of(error: OSError) -> int | None:
+    """The mail server's answer, such as 535 for a wrong password."""
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        return next(iter(error.recipients.values()))[0]  # there is only one
+    return getattr(error, "smtp_code", None)
+
+
+def _is_temporary(error: OSError) -> bool:
+    if code := _code_of(error):
+        return 400 <= code < 500
+    if isinstance(error, smtplib.SMTPException):
+        return isinstance(error, smtplib.SMTPServerDisconnected)
+    return not isinstance(error, ssl.SSLCertVerificationError)
+
+
+def _send_by_smtp(settings: Settings, recipient: str, message: EmailMessage) -> None:
     options = {"timeout": _TIMEOUT_SECONDS}
     context = ssl.create_default_context()
     if settings.smtp_security == "tls":
@@ -116,12 +158,19 @@ def deliver(settings: Settings, recipient: str, subject: str, text: str) -> None
         )
     else:
         server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, **options)
-    with server:
-        if settings.smtp_security == "starttls":
-            server.starttls(context=context)
-        if settings.smtp_user:
-            server.login(settings.smtp_user, settings.smtp_password.get_secret_value())
-        server.send_message(message, to_addrs=[recipient])
+    is_sent = False
+    try:
+        with server:
+            if settings.smtp_security == "starttls":
+                server.starttls(context=context)
+            if settings.smtp_user:
+                password = settings.smtp_password.get_secret_value()
+                server.login(settings.smtp_user, password)
+            server.send_message(message, to_addrs=[recipient])
+            is_sent = True
+    except OSError:
+        if not is_sent:  # otherwise only saying goodbye failed
+            raise
 
 
 def register_account_jobs(jobs: JobQueue, settings: Settings) -> None:
@@ -131,4 +180,4 @@ def register_account_jobs(jobs: JobQueue, settings: Settings) -> None:
     def on_failure(session: Session, payload: dict, failure: JobFailure) -> None:
         """Nothing to mark. The researcher can ask for another email."""
 
-    jobs.register(SEND_EMAIL, JobKind(run, on_failure))
+    jobs.register(SEND_EMAIL, JobKind(run, on_failure, lane="email"))

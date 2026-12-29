@@ -320,7 +320,7 @@ def test_an_unexpected_failure_is_shown_without_details(data, monkeypatch):
     def fail(*_):
         raise RuntimeError("secret")
 
-    monkeypatch.setattr("app.dataset.service.locate_table", fail)
+    monkeypatch.setattr("app.ingestion.reader.locate_table", fail)
     message = failure(data, YIELD)
     assert message == "The file could not be read. It may be damaged."
 
