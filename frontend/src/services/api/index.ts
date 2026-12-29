@@ -88,6 +88,10 @@ export function createApiServices(baseUrl: string): Services {
       signOut: () => request("POST", "/auth/sign-out"),
       requestPasswordReset: (email) => request("POST", "/auth/request-password-reset", { email }),
       resendVerification: (email) => request("POST", "/auth/resend-verification", { email }),
+      confirmEmail: ({ token, password }) =>
+        request("POST", "/auth/confirm-email", { token, password }),
+      resetPassword: ({ token, password }) =>
+        request("POST", "/auth/reset-password", { token, password }),
       getAccount: () => request("GET", "/auth/account"),
       deleteAccount: ({ password, ownProjects, sharedProjects }) =>
         request("POST", "/auth/delete-account", { password, ownProjects, sharedProjects }),

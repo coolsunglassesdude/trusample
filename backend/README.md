@@ -19,7 +19,7 @@ In `.env`, set `TRUSAMPLE_ENVIRONMENT=development`. The options below need it, a
 neither the server nor Alembic starts with them. Then set `TRUSAMPLE_EMAIL_MODE=log`, and
 `TRUSAMPLE_API_DOCS_ENABLED=true` for the interactive API docs at
 http://localhost:8000/docs. Sign up there or in the frontend, and open the link that appears
-in the server's log. Use `localhost`, not `127.0.0.1`: a session only works for the name it
+in the server's log. To send real emails instead, see "Sending emails". Use `localhost`, not `127.0.0.1`: a session only works for the name it
 was made with.
 
 To try the first endpoints without an account, set `TRUSAMPLE_AUTH_MODE=dev_header` and
@@ -33,6 +33,31 @@ curl.exe -H "X-User-Id: alice" -F "files=@plants.csv" http://127.0.0.1:8000/api/
 `dev_header` trusts whatever user ID the caller sends. Never deploy with it. To give the
 projects of such a user to an account:
 `python -m app.assign_projects alice name@example.org`.
+
+### Sending emails
+
+`TRUSAMPLE_EMAIL_MODE=smtp` sends emails through any provider with SMTP, on your own computer
+and when hosted. With [Resend](https://resend.com/docs/send-with-smtp):
+
+```ini
+TRUSAMPLE_EMAIL_MODE=smtp
+TRUSAMPLE_EMAIL_FROM=TruSample <onboarding@resend.dev>
+TRUSAMPLE_SMTP_HOST=smtp.resend.com
+TRUSAMPLE_SMTP_PORT=587
+TRUSAMPLE_SMTP_SECURITY=starttls
+TRUSAMPLE_SMTP_USER=resend
+TRUSAMPLE_SMTP_PASSWORD=       # an API key that may only send. Never commit it.
+```
+
+- `onboarding@resend.dev` only reaches the address of your own Resend account. To reach
+  everyone, verify a domain there and use an address of it in `TRUSAMPLE_EMAIL_FROM`.
+- Links in emails open the frontend at `TRUSAMPLE_FRONTEND_URL`.
+- Leave click tracking off at the provider. It would send the links through another address.
+- When hosted, use a separate key. If the host blocks port 587, Resend also offers 2587.
+- Restart the server after a change in `.env`.
+- If no email arrives, look for "Email not sent" in the server's log. `code` is the answer of
+  the mail server: 535 means a wrong key, and 550 often a sender or recipient that is not
+  allowed.
 
 ## Test
 
@@ -260,9 +285,10 @@ in local development and tests.
 | Frontend method | Endpoint |
 | --- | --- |
 | `auth.signUp`, `resendVerification` | `POST /auth/sign-up`, `/auth/resend-verification` |
+| `auth.confirmEmail`, `resetPassword` | `POST /auth/confirm-email`, `/auth/reset-password` |
 | `auth.signIn` | `POST /auth/sign-in` |
 | `auth.requestPasswordReset` | `POST /auth/request-password-reset` |
-| (not in the frontend yet) | `POST /auth/sign-out`, `/auth/confirm-email`, `/auth/reset-password` |
+| `auth.signOut` | `POST /auth/sign-out` |
 | `dashboard.getOverview` | `GET /dashboard` |
 | `projects.list`, `create` | `GET`, `POST /projects` |
 | `projects.get`, `update`, `remove` | `GET`, `PUT`, `DELETE /projects/{id}` |
@@ -508,8 +534,10 @@ the website shows.
   sign-up. Anyone can sign up with any address, so the link alone is not enough. Links work
   once: 24 hours for a confirmation, 1 hour for a new password. A new password ends every
   session.
-- The frontend has no pages behind these links yet, so `pages.py` serves two small ones
-  under `/account`.
+- These links open `/verify-email` and `/reset-password` of the frontend. The key is behind
+  "#", which browsers do not send. `pages.py` still serves the two pages of older links.
+- An email that can't be sent is tried up to three times within seconds, if the error is
+  temporary. After that it has to be requested again. No account is created meanwhile.
 - Passwords, links and sessions are stored as hashes only, and never logged.
 - No answer tells whether an address has an account. The job that sends the email decides
   whether there is anything to send, so the time of an answer doesn't tell either.

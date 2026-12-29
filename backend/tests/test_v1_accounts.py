@@ -3,6 +3,7 @@
 import random
 import re
 import smtplib
+import ssl
 from datetime import timedelta
 from threading import BoundedSemaphore
 from types import SimpleNamespace
@@ -80,7 +81,8 @@ class Accounts:
     def link(self):
         """The token in the latest email."""
         self.work()
-        return re.search(r"/account/[\w-]+#([\w-]{43})\n", self.sent[-1].text)[1]
+        page = f"{self.env.settings.frontend_url}/"
+        return re.search(rf"{page}[\w-]+#([\w-]{{43}})\n", self.sent[-1].text)[1]
 
     def sign_up(self, email=ANA, password=PASSWORD, status=204, name="Ana", **options):
         body = {"name": name, "email": email, "password": password, "termsVersion": 1}
@@ -146,7 +148,7 @@ def test_from_signing_up_to_signing_out(accounts):
     accounts.work()
     [email] = accounts.sent
     assert (email.to, email.subject) == (ANA, "Confirm your email address")
-    assert "http://localhost:8000/account/verify-email#" in email.text
+    assert f"{FRONTEND}/verify-email#" in email.text
     assert accounts.count(Account) == 0
 
     accounts.confirm(accounts.link())
@@ -857,6 +859,8 @@ def test_smtp(monkeypatch, security):
 
         def send_message(self, message, to_addrs):
             calls.append((message["To"], message["From"], message["Subject"], to_addrs))
+            assert message["Date"].endswith("-0000")
+            assert message["Message-ID"].endswith("@example.org>")  # not the computer's
             calls.append(message.get_content())
 
     name = "SMTP_SSL" if security == "tls" else "SMTP"
@@ -877,6 +881,147 @@ def test_smtp(monkeypatch, security):
     if security == "starttls":
         expected.insert(1, "starttls")  # before the password
     assert calls == expected
+
+
+class MailServer:
+    """Fails with each error in turn, then accepts everything."""
+
+    def __init__(self, monkeypatch, *errors, goodbye=None):
+        self.errors, self.goodbye = list(errors), goodbye
+        self.messages, self.waits, self.clock = [], [], 0.0
+        self.slowness = 0
+        monkeypatch.setattr(emails.smtplib, "SMTP", lambda *_, **__: self)
+        monkeypatch.setattr(
+            emails,
+            "time",
+            SimpleNamespace(monotonic=lambda: self.clock, sleep=self.waits.append),
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.goodbye:
+            raise self.goodbye
+
+    def starttls(self, context):
+        pass
+
+    def login(self, user, password):
+        pass
+
+    def send_message(self, message, to_addrs):
+        self.clock += self.slowness
+        if self.errors:
+            raise self.errors.pop(0)
+        self.messages.append(message)
+
+
+BUSY = smtplib.SMTPRecipientsRefused({ANA: (451, b"try ana@example.org later")})
+SMTP = {
+    "email_mode": "smtp", "smtp_host": "mail", "smtp_user": "u",
+    "smtp_password": "SECRET", "email_from": "TruSample <no-reply@example.org>",
+}  # fmt: skip
+real_deliver = emails.deliver
+
+
+@pytest.fixture
+def mailing(make_accounts, monkeypatch):
+    accounts = make_accounts(**SMTP)
+    monkeypatch.setattr(emails, "deliver", real_deliver)
+    return accounts
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        BUSY,
+        smtplib.SMTPAuthenticationError(454, b""),
+        smtplib.SMTPConnectError(421, b""),
+        smtplib.SMTPServerDisconnected(""),
+        ConnectionRefusedError(),
+        TimeoutError(),
+    ],
+)
+def test_temporary_errors_are_tried_again(mailing, monkeypatch, caplog, error):
+    server = MailServer(monkeypatch, error, error)
+    mailing.sign_up()
+    mailing.work()
+    [message] = server.messages
+    assert server.waits == [1, 4]
+    assert caplog.text.count("Email not sent") == 2
+    assert ANA not in caplog.text
+    assert "SECRET" not in caplog.text
+    token = re.search(r"#([\w-]{43})\n", message.get_content())[1]
+    assert token not in caplog.text
+    assert mailing.count(Account) == 0  # an email that was sent confirms nothing
+    mailing.confirm(token)
+    mailing.sign_in()
+
+
+@pytest.mark.parametrize(
+    "error, code",
+    [
+        (smtplib.SMTPAuthenticationError(535, b"SECRET"), 535),
+        (smtplib.SMTPRecipientsRefused({ANA: (550, b"ana@example.org")}), 550),
+        (smtplib.SMTPSenderRefused(553, b"", "x"), 553),
+        (smtplib.SMTPNotSupportedError(), None),
+        (ssl.SSLCertVerificationError(), None),
+    ],
+)
+def test_permanent_errors_are_not(mailing, monkeypatch, caplog, error, code):
+    server = MailServer(monkeypatch, error)
+    mailing.sign_up()
+    mailing.work()
+    assert server.messages == server.waits == []
+    assert f"error={type(error).__name__} code={code}" in caplog.text
+    assert ANA not in caplog.text
+    assert "SECRET" not in caplog.text
+    assert mailing.count(Account) == 0
+    assert mailing.sign_in(status=401) == WRONG
+
+    mailing.post("resend-verification", email=ANA)  # still possible
+    mailing.work()
+    assert len(server.messages) == 1
+
+
+def test_a_failing_server_is_given_up(mailing, monkeypatch):
+    server = MailServer(monkeypatch, *[BUSY] * 4)
+    mailing.sign_up()
+    mailing.work()
+    assert len(server.errors) == 1  # three attempts
+    server = MailServer(monkeypatch, *[BUSY] * 4)
+    server.slowness = 20  # so that others don't wait for a server that hangs
+    mailing.post("resend-verification", email=ANA)
+    mailing.work()
+    assert len(server.errors) == 3
+    assert server.messages == server.waits == []
+    assert mailing.count(Account) == 0
+
+
+def test_an_email_that_was_accepted_is_not_sent_twice(mailing, monkeypatch, caplog):
+    goodbye = smtplib.SMTPResponseException(421, b"")
+    server = MailServer(monkeypatch, goodbye=goodbye)
+    mailing.sign_up()
+    mailing.work()
+    assert len(server.messages) == 1
+    assert "not sent" not in caplog.text
+
+
+@pytest.mark.parametrize("path", ["resend-verification", "request-password-reset"])
+def test_links_open_the_frontend(make_accounts, path):
+    accounts = make_accounts(
+        **PUBLIC, environment="production", legacy_api_enabled=False, **SMTP
+    )
+    accounts.client = TestClient(accounts.env.app, base_url=PUBLIC["api_url"])
+    accounts.sign_up()
+    if path == "request-password-reset":
+        accounts.confirm(accounts.link())
+    accounts.post(path, email=ANA)
+    accounts.work()
+    page = "verify-email" if path == "resend-verification" else "reset-password"
+    assert f"https://app.example.org/{page}#" in accounts.sent[-1].text
+    assert PUBLIC["api_url"] not in accounts.sent[-1].text
 
 
 @pytest.mark.parametrize(
@@ -998,7 +1143,7 @@ def test_accounts_are_the_default_and_need_the_right_mode(make_env):
         assert (response.status_code, response.json()["code"]) == (503, "unavailable")
 
 
-def test_the_pages_behind_the_links(accounts):
+def test_the_pages_behind_older_links(accounts):
     for path, action in (
         ("verify-email", "confirm-email"),
         ("reset-password", "reset-password"),

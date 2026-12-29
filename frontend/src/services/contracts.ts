@@ -66,6 +66,13 @@ export interface Registration extends Credentials {
   termsVersion: number;
 }
 
+/** What the pages behind emailed links send. */
+export interface LinkPassword {
+  /** The key from the link. It works once and expires. */
+  token: string;
+  password: string;
+}
+
 export interface AccountDetails {
   name: string;
   email: string;
@@ -82,13 +89,13 @@ export interface AccountDeletion extends Pick<AccountDetails, "ownProjects" | "s
 
 /**
  * Accounts. Each call resolves only after the backend confirms it. The session is a cookie that
- * scripts cannot read, and emailed links open pages of the backend.
+ * scripts cannot read.
  */
 export interface AuthService {
   /** False while no backend handles accounts. The screens then say so up front. */
   readonly available: boolean;
   signIn(credentials: Credentials): Promise<void>;
-  /** Creates the account and sends the verification email. */
+  /** Sends the verification email. The account exists once its link is confirmed. */
   signUp(registration: Registration): Promise<void>;
   /** Ends the session of this browser. Succeeds when there is none. */
   signOut(): Promise<void>;
@@ -96,6 +103,10 @@ export interface AuthService {
   requestPasswordReset(email: string): Promise<void>;
   /** Must not reveal whether the address has an account. */
   resendVerification(email: string): Promise<void>;
+  /** Takes the password from the sign-up too, because anyone can sign up with any address. */
+  confirmEmail(confirmation: LinkPassword): Promise<void>;
+  /** Sets the new password and signs out everywhere. */
+  resetPassword(reset: LinkPassword): Promise<void>;
   /** The account that is signed in. */
   getAccount(): Promise<AccountDetails>;
   /** Deletes everything or nothing. Fails when the password is wrong or the numbers changed. */

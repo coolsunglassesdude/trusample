@@ -102,8 +102,9 @@ should also check that the content matches the extension, which the frontend doe
 - `/account` shows the name and address, and deletes the account after asking for the password. It
   sends back the numbers of projects it showed. If they have changed, nothing is deleted, and the
   dialog shows the new ones. Afterwards the landing page is loaded afresh.
-- Links in emails open two pages of the backend, which confirm an address or set a new password.
-  They need no screens here.
+- Links in emails open `/verify-email` and `/reset-password`, with a key behind "#". Both ask for a
+  password, so opening a link alone changes nothing. The key is removed from the address at once.
+- Without a key, `/verify-email` requests a new link and `/reset-password` leads to one.
 - Both sides ask for at least 8 characters in a password.
 
 When a session ends while a screen is open, saving fails with "Sign-in is required." and no link.
